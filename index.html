@@ -9,7 +9,7 @@
     <!-- PDF.js -->
     <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
     <!-- ExcelJS untuk export .xlsx berdesain lengkap -->
-    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/build/exceljs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
     <style>
         :root {
             --brown-dark: #5c240e;
@@ -423,6 +423,12 @@
         .alert-box {
             padding: 10px 14px; border-radius: 8px; font-size: 12.5px; margin-bottom: 12px; display: none; font-weight: 500;
         }
+        .alert-box a {
+            color: #1d4ed8;
+            font-weight: 700;
+            text-decoration: underline;
+            margin-left: 6px;
+        }
         .alert-err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
         .alert-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
     </style>
@@ -825,6 +831,7 @@
         filtered: [],
         page: 1,
         pageSize: 100,
+        lastBlobUrl: null,
         kpi: {
             stockDays: 0,
             totalCoverDays: 0,
@@ -847,14 +854,30 @@
 
     const $ = (id) => document.getElementById(id);
 
-    function showAlert(msg, type = 'err') {
+    function showAlert(msg, type = 'err', downloadLink = null) {
         const el = $('alertBox');
-        el.textContent = msg;
+        el.innerHTML = '';
+        const span = document.createElement('span');
+        span.textContent = msg;
+        el.appendChild(span);
+
+        if (downloadLink && downloadLink.url) {
+            const a = document.createElement('a');
+            a.href = downloadLink.url;
+            a.download = downloadLink.filename || 'PERHITUNGAN_ADS_DAN_OOS.xlsx';
+            a.textContent = 'Klik di sini jika file tidak otomatis terunduh';
+            el.appendChild(a);
+        }
+
         el.className = 'alert-box ' + (type === 'ok' ? 'alert-ok' : 'alert-err');
         el.style.display = 'block';
     }
     function hideAlert() {
         $('alertBox').style.display = 'none';
+    }
+
+    function cleanXmlStr(val) {
+        return String(val ?? '').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
     }
 
     function normalizeArt(val) {
@@ -1559,7 +1582,6 @@
         let promoMatchedCount = 0;
         let sohGuardedCount = 0;
 
-        // Penampung rata-rata Cover (Hr) untuk KPI Stock Days
         let sumCoverDays = 0;
         let countCoverItems = 0;
 
@@ -1578,9 +1600,7 @@
             const salesAmt = s1.amt + s2.amt;
 
             const ads = totalDays > 0 ? (salesQty / totalDays) : 0;
-            // Penjualan Per Bulan: (ADS * 10) * 3
             const monthlySales = (ads * 10) * 3;
-            // Cover (Hr): SOH / ADS
             const coverSohDays = ads > 0 ? (item.soh / ads) : (item.soh > 0 ? null : 0);
 
             if (ads > 0) {
@@ -1689,7 +1709,6 @@
             };
         });
 
-        // Stock Days = Rata-rata Cover (Hr) dari item yang memiliki ADS > 0
         const avgCoverDays = countCoverItems > 0 ? (sumCoverDays / countCoverItems) : 0;
 
         state.results = rows;
@@ -1833,8 +1852,10 @@
                 badges += `<span class="tag-badge tag-soh" title="${r.noteText}">SOH&gt;MAX</span>`;
             }
 
-            const coverDisplay = r.ads > 0 ? fmtNum(r.coverSohDays, 1) : (r.soh > 0 ? '∞' : '0');
-            const monthlyVal = r.monthlySales !== undefined ? r.monthlySales : ((r.ads * 10) * 3);
+            const adsNum = Number(r.ads) || 0;
+            const covNum = Number(r.coverSohDays);
+            const coverDisplay = adsNum > 0 && Number.isFinite(covNum) ? fmtNum(covNum, 1) : (r.soh > 0 ? '∞' : '0');
+            const monthlyVal = r.monthlySales !== undefined ? Number(r.monthlySales) : ((adsNum * 10) * 3);
 
             const diffTag = r.hasExisting
                 ? `<span class="diff-badge" title="Selisih Existing (${r.oldMax} − ${r.oldMin})">+${r.existingDiff}</span>`
@@ -1855,7 +1876,7 @@
                 <td class="num">${coverDisplay}</td>
                 <td class="num">${fmtNum(r.salesQty, 0)}</td>
                 <td class="num">${fmtNum(r.salesAmt, 0)}</td>
-                <td class="num">${fmtNum(r.ads, 3)}</td>
+                <td class="num">${fmtNum(adsNum, 3)}</td>
                 <td class="num"><b>${fmtNum(monthlyVal, 1)}</b></td>
                 <td class="num">${fmtNum(r.oldMin, 0)}</td>
                 <td class="num">${fmtNum(r.oldMax, 0)}</td>
@@ -1915,150 +1936,239 @@
     });
 
     // =========================================================================
-    // 5. EXPORT EXCEL (.XLSX)
+    // 5. EXPORT EXCEL (.XLSX) DENGAN FALLBACK SHEETJS & LINK MANUAL
     // =========================================================================
+    function buildSheetJsBlob() {
+        if (typeof XLSX === 'undefined') {
+            throw new Error('Library Excel (ExcelJS & SheetJS) gagal dimuat. Periksa koneksi internet lalu refresh halaman.');
+        }
+        const aoa = [
+            ['PERHITUNGAN ADS, OOS & PERTIMBANGAN SARAN MIN/MAX'],
+            [
+                `Stock Days: ${(Number(state.kpi.stockDays) || 0).toFixed(1)} hr`,
+                `OOS: ${(Number(state.kpi.oosPct) || 0).toFixed(2)}%`,
+                `Jumlah Artikel: ${Number(state.kpi.totalArticles) || 0}`,
+                `% Saran Propose: ${(Number(state.kpi.proposePct) || 0).toFixed(2)}%`,
+                `Pembagi Sales: ${Number(state.kpi.totalDays) || 30} hr`
+            ],
+            [],
+            [
+                'Kode Toko', 'Nama Toko', 'Artikel', 'Description', 'Category',
+                'SOH', 'Cover (Hr)', 'Sales Qty', 'Sales Amount', 'ADS', 'Penjualan / Bln',
+                'Existing Min', 'Existing Max', 'Saran Min', 'Saran Max', 'Catatan SOH / Promo'
+            ]
+        ];
+
+        for (const r of state.results) {
+            const adsNum = Number(r.ads) || 0;
+            const covNum = Number(r.coverSohDays);
+            const coverVal = adsNum > 0 && Number.isFinite(covNum) ? Number(covNum.toFixed(1)) : (r.soh > 0 ? '∞' : 0);
+            const monthlyVal = r.monthlySales !== undefined ? Number(r.monthlySales) : ((adsNum * 10) * 3);
+
+            aoa.push([
+                Number(r.site) || cleanXmlStr(r.site),
+                cleanXmlStr(r.siteName),
+                Number(r.artRaw) || cleanXmlStr(r.artRaw),
+                cleanXmlStr(r.desc),
+                cleanXmlStr(r.category),
+                Number(r.soh) || 0,
+                coverVal,
+                Number(r.salesQty) || 0,
+                Number(r.salesAmt) || 0,
+                Number(adsNum.toFixed(3)),
+                Number(monthlyVal.toFixed(1)),
+                r.oldMin === null || r.oldMin === undefined ? '#N/A' : Number(r.oldMin),
+                r.oldMax === null || r.oldMax === undefined ? '#N/A' : Number(r.oldMax),
+                r.isCN ? '' : (Number(r.saranMin) || 0),
+                r.isCN ? '' : (Number(r.saranMax) || 0),
+                cleanXmlStr(r.noteText)
+            ]);
+        }
+
+        const wb = XLSX.utils.book_new();
+        const ws = XLSX.utils.aoa_to_sheet(aoa);
+        XLSX.utils.book_append_sheet(wb, ws, 'PERHITUNGAN ADS DAN OOS');
+        const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+        return new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    }
+
+    async function buildExcelJsBlob() {
+        const wb = new ExcelJS.Workbook();
+        const ws = wb.addWorksheet('PERHITUNGAN ADS DAN OOS', {
+            views: [{ state: 'frozen', ySplit: 10 }]
+        });
+
+        ws.columns = [
+            { width: 11 }, { width: 29 }, { width: 12 }, { width: 42 }, { width: 22 },
+            { width: 9 },  { width: 11 }, { width: 11 }, { width: 15 }, { width: 10 },
+            { width: 15 }, { width: 9 },  { width: 9 },  { width: 11 }, { width: 11 },
+            { width: 28 }
+        ];
+
+        const stockDaysVal = Number(state.kpi.stockDays) || 0;
+        const oosPctVal = Number(state.kpi.oosPct) || 0;
+        const totalArtVal = Number(state.kpi.totalArticles) || state.results.length;
+        const proposePctVal = Number(state.kpi.proposePct) || 0;
+
+        const kpiBlocks = [
+            { range: 'A2:B5', labelRange: 'A6:B6', val: Number(stockDaysVal.toFixed(1)), numFmt: '0.0', label: 'Stock Days (Rata2 Cover)' },
+            { range: 'C2:D5', labelRange: 'C6:D6', val: oosPctVal / 100, numFmt: '0.00%', label: 'OOS' },
+            { range: 'E2:G5', labelRange: 'E6:G6', val: totalArtVal, numFmt: '#,##0', label: 'Jumlah Artikel' },
+            { range: 'H2:J5', labelRange: 'H6:J6', val: proposePctVal / 100, numFmt: '0.00%', label: '% Saran Propose Min/Max' }
+        ];
+
+        for (const b of kpiBlocks) {
+            ws.mergeCells(b.range);
+            const cell = ws.getCell(b.range.split(':')[0]);
+            cell.value = b.val;
+            cell.numFmt = b.numFmt;
+            cell.font = { name: 'Calibri', size: 20, bold: true, color: { argb: 'FFFFFFFF' } };
+            cell.alignment = { vertical: 'middle', horizontal: 'center' };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD96B27' } };
+
+            ws.mergeCells(b.labelRange);
+            const lblCell = ws.getCell(b.labelRange.split(':')[0]);
+            lblCell.value = b.label;
+            lblCell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF000000' } };
+            lblCell.alignment = { vertical: 'middle', horizontal: 'center' };
+        }
+
+        ws.mergeCells('A7:P7');
+        const noteCell = ws.getCell('A7');
+        noteCell.value = `PERTIMBANGAN AWAL | Pembagi Sales: ${Number(state.kpi.totalDays) || 30} hr | Stock Days: Rata-rata Cover (${stockDaysVal.toFixed(1)} hr) | Penjualan/Bln = (ADS × 10) × 3`;
+        noteCell.font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF78350F' } };
+        noteCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+        noteCell.alignment = { vertical: 'middle', horizontal: 'left' };
+
+        ws.mergeCells('A9:B9'); ws.getCell('A9').value = 'Site';
+        ws.mergeCells('C9:E9'); ws.getCell('C9').value = 'Product';
+        ws.mergeCells('F9:G9'); ws.getCell('F9').value = 'Stok Toko';
+        ws.mergeCells('H9:K9'); ws.getCell('H9').value = 'Sales';
+        ws.mergeCells('L9:M9'); ws.getCell('L9').value = 'Existing';
+        ws.mergeCells('N9:O9'); ws.getCell('N9').value = 'Saran Ajuan';
+        ws.getCell('P9').value = 'Keterangan';
+
+        const subHeaders = [
+            'Kode Toko', 'Nama Toko', 'Artikel', 'Description', 'Category',
+            'SOH', 'Cover (Hr)', 'Sales Qty', 'Sales Amount', 'ADS', 'Penjualan / Bln',
+            'Min', 'Max', 'Min', 'Max', 'Catatan SOH / Promo'
+        ];
+        subHeaders.forEach((h, i) => {
+            ws.getCell(10, i + 1).value = h;
+        });
+
+        for (const rIdx of [9, 10]) {
+            const row = ws.getRow(rIdx);
+            row.height = 20;
+            for (let c = 1; c <= 16; c++) {
+                const cell = row.getCell(c);
+                cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF6B2D14' } };
+                cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+                cell.alignment = {
+                    vertical: 'middle',
+                    horizontal: rIdx === 9 ? 'center' : (c >= 6 && c <= 15 ? 'right' : 'left')
+                };
+                cell.border = {
+                    top: { style: 'thin', color: { argb: 'FF4A1D0B' } },
+                    bottom: { style: 'thin', color: { argb: 'FF4A1D0B' } },
+                    left: { style: 'thin', color: { argb: 'FF4A1D0B' } },
+                    right: { style: 'thin', color: { argb: 'FF4A1D0B' } }
+                };
+            }
+        }
+
+        const thinBorder = {
+            top: { style: 'thin', color: { argb: 'FFD9D9D9' } },
+            bottom: { style: 'thin', color: { argb: 'FFD9D9D9' } },
+            left: { style: 'thin', color: { argb: 'FFD9D9D9' } },
+            right: { style: 'thin', color: { argb: 'FFD9D9D9' } }
+        };
+
+        state.results.forEach((r, idx) => {
+            const rowNum = 11 + idx;
+            const row = ws.getRow(rowNum);
+            const adsNum = Number(r.ads) || 0;
+            const covNum = Number(r.coverSohDays);
+            const coverVal = adsNum > 0 && Number.isFinite(covNum) ? Number(covNum.toFixed(1)) : (r.soh > 0 ? '∞' : 0);
+            const monthlyVal = r.monthlySales !== undefined ? Number(r.monthlySales) : ((adsNum * 10) * 3);
+            const hasOldMin = r.oldMin !== null && r.oldMin !== undefined;
+            const hasOldMax = r.oldMax !== null && r.oldMax !== undefined;
+
+            row.values = [
+                Number(r.site) || cleanXmlStr(r.site),
+                cleanXmlStr(r.siteName),
+                Number(r.artRaw) || cleanXmlStr(r.artRaw),
+                cleanXmlStr(r.desc),
+                cleanXmlStr(r.category),
+                Number(r.soh) || 0,
+                coverVal,
+                Number(r.salesQty) || 0,
+                Number(r.salesAmt) || 0,
+                Number(adsNum.toFixed(3)),
+                Number(monthlyVal.toFixed(1)),
+                hasOldMin ? Number(r.oldMin) : '#N/A',
+                hasOldMax ? Number(r.oldMax) : '#N/A',
+                r.isCN ? '' : (Number(r.saranMin) || 0),
+                r.isCN ? '' : (Number(r.saranMax) || 0),
+                cleanXmlStr(r.noteText)
+            ];
+
+            row.getCell(6).numFmt = '#,##0';
+            if (typeof coverVal === 'number') row.getCell(7).numFmt = '0.0';
+            row.getCell(8).numFmt = '#,##0';
+            row.getCell(9).numFmt = '#,##0';
+            row.getCell(10).numFmt = '0.000';
+            row.getCell(11).numFmt = '#,##0.0';
+            if (hasOldMin) row.getCell(12).numFmt = '#,##0';
+            if (hasOldMax) row.getCell(13).numFmt = '#,##0';
+            if (!r.isCN) {
+                row.getCell(14).numFmt = '#,##0';
+                row.getCell(15).numFmt = '#,##0';
+            }
+
+            for (let c = 1; c <= 16; c++) {
+                const cell = row.getCell(c);
+                cell.font = { name: 'Calibri', size: 10.5 };
+                cell.border = thinBorder;
+                if (c >= 6 && c <= 15) cell.alignment = { horizontal: 'right', vertical: 'middle' };
+            }
+        });
+
+        const buffer = await wb.xlsx.writeBuffer();
+        return new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    }
+
     $('btnDownload').addEventListener('click', async () => {
-        if (!state.results || state.results.length === 0) return;
+        if (!state.results || state.results.length === 0) {
+            showAlert('Belum ada data hasil perhitungan untuk diunduh.', 'err');
+            return;
+        }
         const btn = $('btnDownload');
         btn.disabled = true;
         btn.textContent = '⏳ Menyusun Excel...';
 
+        // Beri jeda singkat agar teks tombol berubah sebelum proses berat
+        await new Promise((r) => setTimeout(r, 20));
+
         try {
+            let blob = null;
             if (typeof ExcelJS !== 'undefined') {
-                const wb = new ExcelJS.Workbook();
-                const ws = wb.addWorksheet('PERHITUNGAN ADS DAN OOS', {
-                    views: [{ state: 'frozen', ySplit: 10 }]
-                });
-
-                ws.columns = [
-                    { width: 11 }, { width: 29 }, { width: 12 }, { width: 42 }, { width: 22 },
-                    { width: 9 },  { width: 11 }, { width: 11 }, { width: 15 }, { width: 10 },
-                    { width: 15 }, { width: 9 },  { width: 9 },  { width: 11 }, { width: 11 },
-                    { width: 28 }
-                ];
-
-                const kpiBlocks = [
-                    { range: 'A2:B5', labelRange: 'A6:B6', val: Number(state.kpi.stockDays.toFixed(1)), numFmt: '0.0', label: 'Stock Days (Rata2 Cover)' },
-                    { range: 'C2:D5', labelRange: 'C6:D6', val: state.kpi.oosPct / 100, numFmt: '0.00%', label: 'OOS' },
-                    { range: 'E2:G5', labelRange: 'E6:G6', val: state.kpi.totalArticles, numFmt: '#,##0', label: 'Jumlah Artikel' },
-                    { range: 'H2:J5', labelRange: 'H6:J6', val: state.kpi.proposePct / 100, numFmt: '0.00%', label: '% Saran Propose Min/Max' }
-                ];
-
-                for (const b of kpiBlocks) {
-                    ws.mergeCells(b.range);
-                    const cell = ws.getCell(b.range.split(':')[0]);
-                    cell.value = b.val;
-                    cell.numFmt = b.numFmt;
-                    cell.font = { name: 'Calibri', size: 20, bold: true, color: { argb: 'FFFFFFFF' } };
-                    cell.alignment = { vertical: 'middle', horizontal: 'center' };
-                    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD96B27' } };
-
-                    ws.mergeCells(b.labelRange);
-                    const lblCell = ws.getCell(b.labelRange.split(':')[0]);
-                    lblCell.value = b.label;
-                    lblCell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF000000' } };
-                    lblCell.alignment = { vertical: 'middle', horizontal: 'center' };
+                try {
+                    blob = await buildExcelJsBlob();
+                } catch (excelJsErr) {
+                    console.warn('ExcelJS gagal, beralih ke SheetJS:', excelJsErr);
+                    blob = buildSheetJsBlob();
                 }
-
-                ws.mergeCells('A7:P7');
-                const noteCell = ws.getCell('A7');
-                noteCell.value = `PERTIMBANGAN AWAL | Pembagi Sales: ${state.kpi.totalDays} hr | Stock Days: Rata-rata Cover (${state.kpi.stockDays.toFixed(1)} hr) | Penjualan/Bln = (ADS × 10) × 3`;
-                noteCell.font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF78350F' } };
-                noteCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
-                noteCell.alignment = { vertical: 'middle', horizontal: 'left' };
-
-                ws.mergeCells('A9:B9'); ws.getCell('A9').value = 'Site';
-                ws.mergeCells('C9:E9'); ws.getCell('C9').value = 'Product';
-                ws.mergeCells('F9:G9'); ws.getCell('F9').value = 'Stok Toko';
-                ws.mergeCells('H9:K9'); ws.getCell('H9').value = 'Sales';
-                ws.mergeCells('L9:M9'); ws.getCell('L9').value = 'Existing';
-                ws.mergeCells('N9:O9'); ws.getCell('N9').value = 'Saran Ajuan';
-                ws.getCell('P9').value = 'Keterangan';
-
-                const subHeaders = [
-                    'Kode Toko', 'Nama Toko', 'Artikel', 'Description', 'Category',
-                    'SOH', 'Cover (Hr)', 'Sales Qty', 'Sales Amount', 'ADS', 'Penjualan / Bln',
-                    'Min', 'Max', 'Min', 'Max', 'Catatan SOH / Promo'
-                ];
-                subHeaders.forEach((h, i) => {
-                    ws.getCell(10, i + 1).value = h;
-                });
-
-                for (const rIdx of [9, 10]) {
-                    const row = ws.getRow(rIdx);
-                    row.height = 20;
-                    for (let c = 1; c <= 16; c++) {
-                        const cell = row.getCell(c);
-                        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF6B2D14' } };
-                        cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
-                        cell.alignment = {
-                            vertical: 'middle',
-                            horizontal: rIdx === 9 ? 'center' : (c >= 6 && c <= 15 ? 'right' : 'left')
-                        };
-                        cell.border = {
-                            top: { style: 'thin', color: { argb: 'FF4A1D0B' } },
-                            bottom: { style: 'thin', color: { argb: 'FF4A1D0B' } },
-                            left: { style: 'thin', color: { argb: 'FF4A1D0B' } },
-                            right: { style: 'thin', color: { argb: 'FF4A1D0B' } }
-                        };
-                    }
-                }
-
-                const thinBorder = {
-                    top: { style: 'thin', color: { argb: 'FFD9D9D9' } },
-                    bottom: { style: 'thin', color: { argb: 'FFD9D9D9' } },
-                    left: { style: 'thin', color: { argb: 'FFD9D9D9' } },
-                    right: { style: 'thin', color: { argb: 'FFD9D9D9' } }
-                };
-
-                state.results.forEach((r, idx) => {
-                    const rowNum = 11 + idx;
-                    const row = ws.getRow(rowNum);
-                    const coverVal = r.ads > 0 ? Number(r.coverSohDays.toFixed(1)) : (r.soh > 0 ? '∞' : 0);
-                    const monthlyVal = r.monthlySales !== undefined ? r.monthlySales : ((r.ads * 10) * 3);
-                    row.values = [
-                        Number(r.site) || r.site,
-                        r.siteName,
-                        Number(r.artRaw) || r.artRaw,
-                        r.desc,
-                        r.category,
-                        r.soh,
-                        coverVal,
-                        r.salesQty,
-                        r.salesAmt,
-                        Number(r.ads.toFixed(3)),
-                        Number(monthlyVal.toFixed(1)),
-                        r.oldMin === null ? '#N/A' : r.oldMin,
-                        r.oldMax === null ? '#N/A' : r.oldMax,
-                        r.isCN ? '' : r.saranMin,
-                        r.isCN ? '' : r.saranMax,
-                        r.noteText || ''
-                    ];
-
-                    row.getCell(6).numFmt = '#,##0';
-                    if (typeof coverVal === 'number') row.getCell(7).numFmt = '0.0';
-                    row.getCell(8).numFmt = '#,##0';
-                    row.getCell(9).numFmt = '#,##0';
-                    row.getCell(10).numFmt = '0.000';
-                    row.getCell(11).numFmt = '#,##0.0';
-                    if (r.oldMin !== null) row.getCell(12).numFmt = '#,##0';
-                    if (r.oldMax !== null) row.getCell(13).numFmt = '#,##0';
-                    if (!r.isCN) {
-                        row.getCell(14).numFmt = '#,##0';
-                        row.getCell(15).numFmt = '#,##0';
-                    }
-
-                    for (let c = 1; c <= 16; c++) {
-                        const cell = row.getCell(c);
-                        cell.font = { name: 'Calibri', size: 10.5 };
-                        cell.border = thinBorder;
-                        if (c >= 6 && c <= 15) cell.alignment = { horizontal: 'right', vertical: 'middle' };
-                    }
-                });
-
-                const buffer = await wb.xlsx.writeBuffer();
-                triggerDownload(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'PERHITUNGAN_ADS_DAN_OOS.xlsx');
+            } else {
+                blob = buildSheetJsBlob();
             }
+
+            const filename = 'PERHITUNGAN_ADS_DAN_OOS.xlsx';
+            const url = triggerDownload(blob, filename);
+            showAlert('File Excel berhasil dibuat!', 'ok', { url, filename });
+        } catch (err) {
+            console.error('Gagal export Excel:', err);
+            showAlert('Gagal membuat file Excel: ' + (err.message || err), 'err');
         } finally {
             btn.disabled = false;
             btn.textContent = '📥 Download Excel (.xlsx)';
@@ -2066,14 +2176,25 @@
     });
 
     function triggerDownload(blob, filename) {
+        if (state.lastBlobUrl) {
+            try { URL.revokeObjectURL(state.lastBlobUrl); } catch (_) {}
+        }
+        if (window.navigator && window.navigator.msSaveOrOpenBlob) {
+            window.navigator.msSaveOrOpenBlob(blob, filename);
+            return null;
+        }
         const url = URL.createObjectURL(blob);
+        state.lastBlobUrl = url;
+
         const a = document.createElement('a');
+        a.style.display = 'none';
         a.href = url;
         a.download = filename;
+        a.rel = 'noopener';
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        return url;
     }
 
     // =========================================================================
