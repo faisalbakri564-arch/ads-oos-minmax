@@ -1,0 +1,2169 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Perhitungan ADS, OOS & Pertimbangan Saran Min/Max</title>
+    <!-- SheetJS (xlsx, xls, xlsb, csv) -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <!-- PDF.js -->
+    <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+    <!-- ExcelJS untuk export .xlsx berdesain lengkap -->
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/build/exceljs.min.js"></script>
+    <style>
+        :root {
+            --brown-dark: #5c240e;
+            --brown-mid: #7a3114;
+            --orange-top: #e8772e;
+            --orange-bot: #c45412;
+            --bg: #f3f5f8;
+            --card: #ffffff;
+            --border: #d8dee6;
+            --text: #1e293b;
+            --muted: #64748b;
+            --green: #15803d;
+            --blue: #1d4ed8;
+            --blue-bg: #dbeafe;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+        body { background: var(--bg); color: var(--text); line-height: 1.45; padding-bottom: 40px; }
+
+        /* Header */
+        .topbar {
+            background: linear-gradient(135deg, var(--brown-dark), var(--brown-mid));
+            color: #fff;
+            padding: 16px 24px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+        }
+        .topbar-left { display: flex; align-items: center; gap: 12px; }
+        .logo-box {
+            width: 40px; height: 40px; border-radius: 10px;
+            background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.25);
+            display: grid; place-items: center; font-size: 20px;
+        }
+        .topbar h1 { font-size: 17px; font-weight: 700; letter-spacing: 0.2px; }
+        .topbar p { font-size: 12px; color: rgba(255,255,255,0.85); }
+        .topbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .badge-cache {
+            background: rgba(0,0,0,0.28);
+            border: 1px solid rgba(255,255,255,0.2);
+            padding: 6px 12px;
+            border-radius: 999px;
+            font-size: 12px;
+            color: #86efac;
+            font-weight: 600;
+        }
+        .btn {
+            border: none; border-radius: 8px; padding: 8px 14px; font-size: 12.5px;
+            font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+            transition: 0.15s ease; text-decoration: none;
+        }
+        .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        .btn-ghost { background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.25); }
+        .btn-ghost:hover:not(:disabled) { background: rgba(255,255,255,0.24); }
+        .btn-danger { background: #dc2626; color: #fff; }
+        .btn-danger:hover { background: #b91c1c; }
+        .btn-primary { background: #c55a11; color: #fff; font-size: 13.5px; padding: 10px 18px; }
+        .btn-primary:hover:not(:disabled) { background: #a84809; }
+        .btn-success { background: #15803d; color: #fff; }
+        .btn-success:hover:not(:disabled) { background: #166534; }
+        .btn-warn { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+        .btn-warn:hover:not(:disabled) { background: #fde68a; }
+        .btn-xs { padding: 3px 8px; font-size: 11px; border-radius: 6px; }
+
+        .container { max-width: 1520px; margin: 20px auto; padding: 0 20px; display: flex; flex-direction: column; gap: 20px; }
+
+        .disclaimer-banner {
+            background: #fffbeb;
+            border: 1px solid #f59e0b;
+            border-left: 5px solid #d97706;
+            border-radius: 10px;
+            padding: 11px 16px;
+            font-size: 12.5px;
+            color: #78350f;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .disclaimer-banner strong { color: #92400e; }
+
+        .section-card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 20px;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+        }
+        .section-header {
+            display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+            margin-bottom: 16px;
+        }
+        .section-title { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700; }
+        .step-num {
+            width: 24px; height: 24px; border-radius: 50%; background: var(--brown-mid); color: #fff;
+            font-size: 12px; font-weight: 700; display: grid; place-items: center;
+        }
+        .section-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+
+        /* Upload Grid */
+        .upload-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 14px;
+        }
+        @media (max-width: 1024px) { .upload-grid { grid-template-columns: repeat(2, 1fr); } }
+        @media (max-width: 640px) { .upload-grid { grid-template-columns: 1fr; } }
+
+        .upload-box {
+            border: 2px dashed #cbd5e1;
+            border-radius: 12px;
+            padding: 14px;
+            background: #fafbfc;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            min-height: 215px;
+            transition: all 0.15s ease;
+        }
+        .upload-box:hover, .upload-box.dragover {
+            border-color: var(--orange-top);
+            background: #fff7ed;
+        }
+        .upload-box.loaded {
+            border-style: solid;
+            border-color: #22c55e;
+            background: #f0fdf4;
+        }
+
+        .upload-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 8px; }
+        .pill {
+            font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 6px; text-transform: uppercase;
+        }
+        .pill-req { background: #fee2e2; color: #b91c1c; }
+        .pill-opt { background: var(--blue-bg); color: var(--blue); }
+        .status-txt { font-size: 11px; color: var(--muted); font-weight: 600; text-align: right; }
+        .upload-box.loaded .status-txt { color: var(--green); }
+
+        .upload-title { font-size: 14px; font-weight: 700; margin-bottom: 4px; color: #0f172a; }
+        .upload-desc { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+        .file-name-tag {
+            margin-top: 8px;
+            font-size: 11px;
+            font-weight: 600;
+            color: #166534;
+            background: #dcfce7;
+            padding: 5px 8px;
+            border-radius: 6px;
+            word-break: break-word;
+            display: none;
+        }
+        .upload-box.loaded .file-name-tag { display: block; }
+
+        .upload-footer { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+        .pick-row { display: flex; gap: 6px; align-items: center; }
+
+        /* Tombol Upload Native Overlay */
+        .file-btn-wrap {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            flex: 1;
+            padding: 9px 12px;
+            background: #ffffff;
+            border: 1.5px solid #94a3b8;
+            border-radius: 8px;
+            font-size: 12.5px;
+            font-weight: 700;
+            color: #1e293b;
+            cursor: pointer;
+            overflow: hidden;
+            transition: 0.15s ease;
+        }
+        .file-btn-wrap:hover {
+            background: #fff7ed;
+            border-color: var(--orange-top);
+            color: #9a3412;
+        }
+        .upload-box.loaded .file-btn-wrap {
+            border-color: #16a34a;
+            color: #166534;
+        }
+        .file-btn-wrap input[type="file"] {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0;
+            cursor: pointer;
+            z-index: 10;
+            font-size: 100px;
+        }
+
+        .auto-days-box {
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 6px 8px;
+            font-size: 11px;
+            color: #334155;
+        }
+        .auto-days-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 4px;
+            font-weight: 700;
+        }
+        .auto-days-detail {
+            font-size: 10.5px;
+            color: var(--muted);
+            margin-top: 2px;
+        }
+        .auto-days-box input {
+            width: 54px;
+            text-align: center;
+            border: 1px solid #94a3b8;
+            border-radius: 5px;
+            padding: 2px 4px;
+            font-weight: 700;
+            font-size: 11.5px;
+            background: #e2e8f0;
+            color: #0f172a;
+        }
+        .auto-days-box input:not([readonly]) {
+            background: #fff;
+            border-color: var(--orange-top);
+        }
+
+        /* Panel Pengaturan SOH, Promo & Variabel Toko */
+        .store-vars-panel {
+            margin-top: 16px;
+            padding: 14px 16px;
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 12px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+        .vars-left {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+        }
+        .var-card {
+            background: #fff;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 7px 11px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12.5px;
+        }
+        .var-card label { font-weight: 700; color: #0f172a; }
+        .var-card input[type="number"] {
+            width: 58px;
+            padding: 4px 6px;
+            border: 1.5px solid #94a3b8;
+            border-radius: 6px;
+            text-align: center;
+            font-weight: 700;
+            font-size: 12.5px;
+            color: #0f172a;
+        }
+        .var-card select {
+            padding: 4px 8px;
+            border: 1.5px solid #94a3b8;
+            border-radius: 6px;
+            font-weight: 700;
+            font-size: 12px;
+            background: #fff;
+            color: #0f172a;
+        }
+        .var-hint {
+            font-size: 11px;
+            color: var(--muted);
+        }
+
+        /* Orange KPI Cards */
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 16px;
+        }
+        @media (max-width: 900px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+        @media (max-width: 520px) { .kpi-grid { grid-template-columns: 1fr; } }
+
+        .kpi-item { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+        .kpi-box {
+            width: 100%;
+            min-height: 114px;
+            border-radius: 14px;
+            background: linear-gradient(180deg, var(--orange-top) 0%, var(--orange-bot) 100%);
+            box-shadow: inset 0 2px 3px rgba(255,255,255,0.35), 0 4px 10px rgba(196,84,18,0.28);
+            border: 1px solid #b5490b;
+            color: #fff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 14px;
+            text-align: center;
+        }
+        .kpi-val { font-size: 28px; font-weight: 800; letter-spacing: 0.3px; text-shadow: 0 1px 2px rgba(0,0,0,0.25); }
+        .kpi-sub { font-size: 11px; color: rgba(255,255,255,0.92); margin-top: 4px; line-height: 1.35; }
+        .kpi-label { font-size: 14px; font-weight: 700; color: #0f172a; }
+
+        /* Table Controls */
+        .filter-bar {
+            display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;
+        }
+        .filter-bar input[type="text"] {
+            flex: 1; min-width: 240px; padding: 9px 12px; border: 1px solid var(--border);
+            border-radius: 8px; font-size: 13px;
+        }
+        .filter-bar select {
+            padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; background: #fff;
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            max-height: 620px;
+        }
+        table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+        thead th {
+            background: var(--brown-mid);
+            color: #fff;
+            font-weight: 700;
+            padding: 8px 10px;
+            border: 1px solid #59210b;
+            text-align: left;
+            white-space: nowrap;
+            position: sticky;
+            z-index: 5;
+        }
+        thead tr:first-child th { top: 0; text-align: center; background: var(--brown-dark); }
+        thead tr:nth-child(2) th { top: 33px; }
+
+        tbody td {
+            padding: 6px 9px;
+            border: 1px solid #e2e8f0;
+            white-space: nowrap;
+        }
+        tbody tr:nth-child(even) { background: #f8fafc; }
+        tbody tr:hover { background: #fff7ed; }
+        tbody tr.row-changed { background: #fefce8; }
+        tbody tr.row-cn { background: #f1f5f9; color: #64748b; }
+        tbody tr.row-promo { background: #eff6ff; }
+        tbody tr.row-soh-guard { background: #fff1f2; }
+
+        .num { text-align: right; font-variant-numeric: tabular-nums; }
+        .center { text-align: center; }
+        .edit-input {
+            width: 66px;
+            padding: 3px 5px;
+            text-align: right;
+            border: 1px solid #94a3b8;
+            border-radius: 5px;
+            font-weight: 700;
+            font-size: 12.5px;
+            background: #fff;
+        }
+        .edit-input:focus { outline: 2px solid var(--orange-top); border-color: var(--orange-top); }
+        .diff-badge {
+            display: inline-block;
+            font-size: 10.5px;
+            font-weight: 700;
+            color: #1d4ed8;
+            background: #eff6ff;
+            border: 1px solid #bfdbfe;
+            border-radius: 4px;
+            padding: 1px 5px;
+            margin-left: 4px;
+        }
+        .tag-cn {
+            display: inline-block; padding: 2px 6px; border-radius: 4px;
+            background: #e2e8f0; color: #475569; font-size: 11px; font-weight: 700;
+        }
+        .tag-badge {
+            display: inline-block; padding: 1px 6px; border-radius: 4px;
+            background: #dbeafe; color: #1d4ed8; border: 1px solid #93c5fd;
+            font-size: 10px; font-weight: 700; margin-left: 6px;
+        }
+        .tag-clr {
+            background: #fee2e2; color: #b91c1c; border-color: #fca5a5;
+        }
+        .tag-bogo {
+            background: #fef3c7; color: #92400e; border-color: #fcd34d;
+        }
+        .tag-soh {
+            background: #ffe4e6; color: #be123c; border-color: #fda4af;
+        }
+
+        .pagination {
+            margin-top: 12px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+            font-size: 12.5px; color: var(--muted);
+        }
+        .page-btns { display: flex; gap: 6px; align-items: center; }
+        .alert-box {
+            padding: 10px 14px; border-radius: 8px; font-size: 12.5px; margin-bottom: 12px; display: none; font-weight: 500;
+        }
+        .alert-err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+        .alert-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+    </style>
+</head>
+<body>
+
+<!-- TOPBAR -->
+<header class="topbar">
+    <div class="topbar-left">
+        <div class="logo-box">📊</div>
+        <div>
+            <h1>PERHITUNGAN ADS, OOS &amp; PERTIMBANGAN SARAN MIN/MAX</h1>
+            <p>Stock Days = Rata-rata Cover (Hr) • Penjualan / Bln = (ADS × 10) × 3 • B1G1/B2G2 ÷ 2 • Clearance = 0/0</p>
+        </div>
+    </div>
+    <div class="topbar-actions">
+        <span id="cacheStatus" class="badge-cache">● Siap Upload File</span>
+        <button type="button" id="btnSaveCache" class="btn btn-ghost" disabled>💾 Simpan Sementara</button>
+        <button type="button" id="btnClearCache" class="btn btn-danger">🗑️ Reset Data</button>
+    </div>
+</header>
+
+<main class="container">
+    <!-- DISCLAIMER -->
+    <div class="disclaimer-banner">
+        <span style="font-size:18px;">ℹ️</span>
+        <div>
+            <strong>Bahan Pertimbangan Awal (Bukan Data Final):</strong>
+            <b>Stock Days</b> dihitung dari <b>rata-rata Cover (Hr)</b> item aktif • <b>Penjualan / Bln</b> = <code>(ADS × 10) × 3</code> • Reguler: <code>Saran Min = round(ADS × 30)</code> &amp; <code>Saran Max = Saran Min + (Max Lama − Min Lama)</code>.
+        </div>
+    </div>
+
+    <!-- STEP 1: UPLOAD -->
+    <section class="section-card">
+        <div class="section-header">
+            <div>
+                <div class="section-title"><span class="step-num">1</span> Upload Berkas Laporan Toko</div>
+                <div class="section-sub">Klik tombol <b>Pilih File</b> di masing-masing kotak (atau seret file ke kotak). Untuk <b>List Promo</b>, bisa langsung pilih banyak file sekaligus.</div>
+            </div>
+            <button type="button" id="btnProcess" class="btn btn-primary" disabled>⚙️ Hitung &amp; Proses Semua Data</button>
+        </div>
+
+        <div id="alertBox" class="alert-box"></div>
+
+        <div class="upload-grid">
+            <!-- SLOT 1: STORE INVENTORY -->
+            <div class="upload-box" id="box-inv" data-slot="inv">
+                <div>
+                    <div class="upload-top">
+                        <span class="pill pill-req">1. Wajib</span>
+                        <span class="status-txt" id="status-inv">Belum diupload</span>
+                    </div>
+                    <div class="upload-title">Store Inventory</div>
+                    <div class="upload-desc">
+                        Format: <b>.xlsx, .xls, .xlsb, .csv</b><br/>
+                        Basis artikel toko (Kode Toko, Artikel, Description, <i>SecondCategory</i>, SOH).
+                    </div>
+                    <div class="file-name-tag" id="name-inv"></div>
+                </div>
+                <div class="upload-footer">
+                    <div class="file-btn-wrap">
+                        <span>📂 Pilih File Inventory</span>
+                        <input type="file" id="file-inv" accept=".xlsx,.xls,.xlsb,.csv,.txt" />
+                    </div>
+                </div>
+            </div>
+
+            <!-- SLOT 2: MASTER MIN-MAX -->
+            <div class="upload-box" id="box-csv" data-slot="csv">
+                <div>
+                    <div class="upload-top">
+                        <span class="pill pill-req">2. Wajib</span>
+                        <span class="status-txt" id="status-csv">Belum diupload</span>
+                    </div>
+                    <div class="upload-title">Master Min-Max (6809.csv)</div>
+                    <div class="upload-desc">
+                        Format: <b>.csv, .xlsx, .xls, .xlsb</b><br/>
+                        Data Min/Max aktif saat ini (Existing) &amp; acuan selisih <code>Max − Min</code>.
+                    </div>
+                    <div class="file-name-tag" id="name-csv"></div>
+                </div>
+                <div class="upload-footer">
+                    <div class="file-btn-wrap">
+                        <span>📂 Pilih File Min-Max</span>
+                        <input type="file" id="file-csv" accept=".csv,.xlsx,.xls,.xlsb,.txt" />
+                    </div>
+                </div>
+            </div>
+
+            <!-- SLOT 3: SALES 1 -->
+            <div class="upload-box" id="box-sales1" data-slot="sales1">
+                <div>
+                    <div class="upload-top">
+                        <span class="pill pill-req">3. Wajib</span>
+                        <span class="status-txt" id="status-sales1">Belum diupload</span>
+                    </div>
+                    <div class="upload-title">Real-Time Sales — File 1</div>
+                    <div class="upload-desc">
+                        Format: <b>.xls, .xlsx, .xlsb, .csv</b><br/>
+                        Otomatis membaca <i>This Period Date Range</i> (harian maupun multi-bulan <code>MM-YYYY~MM-YYYY</code>).
+                    </div>
+                    <div class="file-name-tag" id="name-sales1"></div>
+                </div>
+                <div class="upload-footer">
+                    <div class="file-btn-wrap">
+                        <span>📂 Pilih Sales File 1</span>
+                        <input type="file" id="file-sales1" accept=".xls,.xlsx,.xlsb,.csv,.txt" />
+                    </div>
+                    <div class="auto-days-box">
+                        <div class="auto-days-top">
+                            <span>Pembagi Otomatis:</span>
+                            <div>
+                                <input type="number" id="days-sales1" value="30" min="1" readonly /> hr
+                                <button type="button" class="btn btn-warn btn-xs" id="toggleEditDays1" title="Ubah manual jika perlu">✏️</button>
+                            </div>
+                        </div>
+                        <div class="auto-days-detail" id="info-days1">Menunggu upload file...</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SLOT 4: SALES 2 (OPSIONAL) -->
+            <div class="upload-box" id="box-sales2" data-slot="sales2">
+                <div>
+                    <div class="upload-top">
+                        <span class="pill pill-opt">4. Opsional</span>
+                        <span class="status-txt" id="status-sales2">Opsional</span>
+                    </div>
+                    <div class="upload-title">Real-Time Sales — File 2</div>
+                    <div class="upload-desc">
+                        Opsional jika hanya 1 file. Jika diupload, Sales Qty, Amount &amp; hari pembagi dijumlahkan ke File 1.
+                    </div>
+                    <div class="file-name-tag" id="name-sales2"></div>
+                </div>
+                <div class="upload-footer">
+                    <div class="file-btn-wrap">
+                        <span>📂 Pilih Sales File 2</span>
+                        <input type="file" id="file-sales2" accept=".xls,.xlsx,.xlsb,.csv,.txt" />
+                    </div>
+                    <div class="auto-days-box">
+                        <div class="auto-days-top">
+                            <span>Pembagi Otomatis:</span>
+                            <div>
+                                <input type="number" id="days-sales2" value="0" min="0" readonly /> hr
+                                <button type="button" class="btn btn-warn btn-xs" id="toggleEditDays2" title="Ubah manual jika perlu">✏️</button>
+                            </div>
+                        </div>
+                        <div class="auto-days-detail" id="info-days2">Opsional (0 hari)</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SLOT 5: FILE PROMO MULTI-FILE (OPSIONAL) -->
+            <div class="upload-box" id="box-promo" data-slot="promo">
+                <div>
+                    <div class="upload-top">
+                        <span class="pill pill-opt">5. Opsional (Multi-File)</span>
+                        <span class="status-txt" id="status-promo">Opsional</span>
+                    </div>
+                    <div class="upload-title">List Promo (Mailer, BD, Clearance, PWP)</div>
+                    <div class="upload-desc">
+                        Format: <b>.xlsx, .xls, .xlsb, .csv</b> (Bisa pilih banyak file sekaligus).<br/>
+                        Promo tetap Existing • Khusus <b>B1G1 / B2G2</b> dibagi 2 • <b>Clearance</b> dibuat <b>0/0</b>.
+                    </div>
+                    <div class="file-name-tag" id="name-promo"></div>
+                </div>
+                <div class="upload-footer">
+                    <div class="pick-row">
+                        <div class="file-btn-wrap">
+                            <span>📂 Pilih File Promo</span>
+                            <input type="file" id="file-promo" accept=".xlsx,.xls,.xlsb,.csv,.txt" multiple />
+                        </div>
+                        <button type="button" id="btnClearPromo" class="btn btn-danger btn-xs" style="display:none; padding:9px;" title="Hapus daftar promo">✕</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SLOT 6: OOS PDF -->
+            <div class="upload-box" id="box-pdf" data-slot="pdf">
+                <div>
+                    <div class="upload-top">
+                        <span class="pill pill-req">6. Wajib</span>
+                        <span class="status-txt" id="status-pdf">Belum diupload</span>
+                    </div>
+                    <div class="upload-title">Laporan OOS (PDF)</div>
+                    <div class="upload-desc">
+                        Format: <b>.pdf</b> (OOS003)<br/>
+                        Menghitung jumlah artikel unik di PDF dibagi artikel yang memiliki SOH (&gt; 0) di Store Inventory.
+                    </div>
+                    <div class="file-name-tag" id="name-pdf"></div>
+                </div>
+                <div class="upload-footer">
+                    <div class="file-btn-wrap">
+                        <span>📂 Pilih File PDF OOS</span>
+                        <input type="file" id="file-pdf" accept=".pdf" />
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- PENGATURAN PENYESUAIAN SOH, PROMO & VARIABEL PENGIRIMAN -->
+        <div class="store-vars-panel">
+            <div class="vars-left">
+                <div class="var-card">
+                    <div>
+                        <label for="sohGuardSelect">📦 Penyesuaian SOH (Stok Toko):</label>
+                        <div class="var-hint">Cegah naikkan Min/Max saat SOH menumpuk</div>
+                    </div>
+                    <select id="sohGuardSelect">
+                        <option value="guard_max" selected>Tahan Kenaikan jika SOH &gt; Max Lama</option>
+                        <option value="off">Murni ADS × 30 (Tanpa Batas SOH)</option>
+                    </select>
+                </div>
+
+                <div class="var-card" id="promoToggleBox" style="display:none;">
+                    <div>
+                        <label for="promoModeSelect">🛡️ Aturan Item Promo &amp; Clearance:</label>
+                        <div class="var-hint">Promo tetap Existing, B1G1/B2G2 ÷2, Clearance = 0</div>
+                    </div>
+                    <select id="promoModeSelect">
+                        <option value="bogo_only" selected>Promo Tetap Existing • B1G1/B2G2 ÷2 • Clearance = 0</option>
+                        <option value="lock_all">Semua Promo Tetap Existing • Clearance = 0</option>
+                        <option value="off">Nonaktifkan (Hitung Semua Normal)</option>
+                    </select>
+                </div>
+
+                <div class="var-card">
+                    <div>
+                        <label for="inputLeadTime">🚚 Lead Time DC:</label>
+                        <div class="var-hint">Info hari kirim DC</div>
+                    </div>
+                    <input type="number" id="inputLeadTime" value="14" min="0" />
+                    <span style="font-weight:700; font-size:12px;">hr</span>
+                </div>
+
+                <div class="var-card">
+                    <div>
+                        <label for="inputScheduleDc">📅 Schedule DC:</label>
+                        <div class="var-hint">Frekuensi / bln</div>
+                    </div>
+                    <input type="number" id="inputScheduleDc" value="4" min="1" />
+                    <span style="font-weight:700; font-size:12px;">x/bln</span>
+                </div>
+            </div>
+
+            <div class="var-hint" id="dcCoverSummary" style="font-weight:600; color:#1e40af;">
+                Stock Days = Rata-rata Cover (Hr) • Penjualan / Bln = (ADS × 10) × 3
+            </div>
+        </div>
+    </section>
+
+    <!-- STEP 2: KPI ORANGE BOXES -->
+    <section class="section-card">
+        <div class="section-header">
+            <div class="section-title"><span class="step-num">2</span> Ringkasan KPI Utama (Kotak Oranye Excel)</div>
+            <div id="kpiInfo" class="section-sub">Menunggu file diunggah &amp; dihitung...</div>
+        </div>
+
+        <div class="kpi-grid">
+            <div class="kpi-item">
+                <div class="kpi-box">
+                    <div class="kpi-val" id="kpi-stockdays">-</div>
+                    <div class="kpi-sub" id="kpi-stockdays-sub">Rata-rata Cover (Hr)</div>
+                </div>
+                <div class="kpi-label">Stock Days</div>
+            </div>
+
+            <div class="kpi-item">
+                <div class="kpi-box">
+                    <div class="kpi-val" id="kpi-oos">-</div>
+                    <div class="kpi-sub" id="kpi-oos-sub">0 artikel OOS / 0 item ber-SOH</div>
+                </div>
+                <div class="kpi-label">OOS</div>
+            </div>
+
+            <div class="kpi-item">
+                <div class="kpi-box">
+                    <div class="kpi-val" id="kpi-articles">-</div>
+                    <div class="kpi-sub">Basis Store Inventory</div>
+                </div>
+                <div class="kpi-label">Jumlah Artikel</div>
+            </div>
+
+            <div class="kpi-item">
+                <div class="kpi-box">
+                    <div class="kpi-val" id="kpi-propose">-</div>
+                    <div class="kpi-sub" id="kpi-propose-sub">0 berubah / 0 artikel</div>
+                </div>
+                <div class="kpi-label">% Saran Propose Min/Max</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- STEP 3: TABLE & EXPORT -->
+    <section class="section-card">
+        <div class="section-header">
+            <div>
+                <div class="section-title"><span class="step-num">3</span> Tabel Hasil &amp; Edit Pertimbangan Saran Min/Max</div>
+                <div class="section-sub">
+                    <b>Cover (Hr)</b> = <code>SOH ÷ ADS</code> • <b>Penjualan / Bln</b> = <code>(ADS × 10) × 3</code> • <b>Existing</b> = Min/Max aktif saat ini.
+                </div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="btnRecalcSpread" class="btn btn-warn" disabled>🔄 Reset ke Hitungan Otomatis</button>
+                <button type="button" id="btnDownload" class="btn btn-success" disabled>📥 Download Excel (.xlsx)</button>
+            </div>
+        </div>
+
+        <div class="filter-bar">
+            <input type="text" id="searchInput" placeholder="🔍 Cari kode artikel, nama barang (description), atau category..." />
+            <select id="statusFilter">
+                <option value="all">Semua Status Artikel</option>
+                <option value="changed">Hanya yang Min/Max Berubah</option>
+                <option value="unchanged">Min/Max Tetap (Tidak Berubah)</option>
+                <option value="soh_guard">Ditahan SOH Guard (SOH &gt; Max Lama)</option>
+                <option value="promo">Semua Artikel Promo &amp; Clearance</option>
+                <option value="promo_bogo">Promo Buy 1 Get 1 / Buy 2 Get 2</option>
+                <option value="promo_clr">Promo Clearance (Diset 0/0)</option>
+                <option value="cn">Produk Awalan CN/ (Dikecualikan)</option>
+                <option value="na">Master Min/Max #N/A</option>
+            </select>
+            <select id="pageSizeSelect">
+                <option value="50">Tampilkan 50 baris / halaman</option>
+                <option value="100" selected>Tampilkan 100 baris / halaman</option>
+                <option value="250">Tampilkan 250 baris / halaman</option>
+                <option value="500">Tampilkan 500 baris / halaman</option>
+            </select>
+        </div>
+
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th colspan="2">Site</th>
+                    <th colspan="3">Product</th>
+                    <th colspan="2">Stok Toko</th>
+                    <th colspan="4">Sales</th>
+                    <th colspan="2">Existing (Saat Ini)</th>
+                    <th colspan="2">Pertimbangan Saran Ajuan</th>
+                </tr>
+                <tr>
+                    <th>Kode Toko</th>
+                    <th>Nama Toko</th>
+                    <th>Artikel</th>
+                    <th>Description</th>
+                    <th>Category</th>
+                    <th class="num">SOH</th>
+                    <th class="num">Cover (Hr)</th>
+                    <th class="num">Sales Qty</th>
+                    <th class="num">Sales Amount</th>
+                    <th class="num">ADS</th>
+                    <th class="num">Penjualan / Bln</th>
+                    <th class="num">Min</th>
+                    <th class="num">Max</th>
+                    <th class="num">Min (Edit)</th>
+                    <th class="num">Max (+Selisih)</th>
+                </tr>
+                </thead>
+                <tbody id="tableBody">
+                <tr>
+                    <td colspan="15" class="center" style="padding:28px; color:#64748b;">
+                        Belum ada data yang diproses. Silakan unggah 4 file wajib (Inventory, Master Min-Max, Sales 1, dan PDF OOS) lalu klik <b>Hitung &amp; Proses Semua Data</b>.
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="pagination">
+            <div id="pageInfo">Menampilkan 0 dari 0 baris</div>
+            <div class="page-btns">
+                <button type="button" id="btnPrev" class="btn btn-warn" disabled>◀ Sebelumnya</button>
+                <span id="pageNum" style="font-weight:700; padding:0 8px;">Hal 1</span>
+                <button type="button" id="btnNext" class="btn btn-warn" disabled>Berikutnya ▶</button>
+            </div>
+        </div>
+    </section>
+</main>
+
+<script>
+    if (typeof pdfjsLib !== 'undefined') {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+    }
+
+    // =========================================================================
+    // 1. STATE GLOBAL & EVENT UPLOAD
+    // =========================================================================
+    const state = {
+        invRows: null,
+        minMaxMap: null,
+        sales1Map: null,
+        sales2Map: null,
+        sales1Meta: null,
+        sales2Meta: null,
+        promoMap: new Map(),
+        promoFiles: [],
+        oosCount: null,
+        oosArticles: [],
+        results: [],
+        filtered: [],
+        page: 1,
+        pageSize: 100,
+        kpi: {
+            stockDays: 0,
+            totalCoverDays: 0,
+            coverItemCount: 0,
+            totalAds: 0,
+            totalSoh: 0,
+            oosPct: 0,
+            oosCount: 0,
+            articlesWithSoh: 0,
+            totalArticles: 0,
+            proposePct: 0,
+            changedCount: 0,
+            totalDays: 30,
+            leadTime: 14,
+            scheduleDc: 4,
+            promoMatchedCount: 0,
+            sohGuardedCount: 0
+        }
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function showAlert(msg, type = 'err') {
+        const el = $('alertBox');
+        el.textContent = msg;
+        el.className = 'alert-box ' + (type === 'ok' ? 'alert-ok' : 'alert-err');
+        el.style.display = 'block';
+    }
+    function hideAlert() {
+        $('alertBox').style.display = 'none';
+    }
+
+    function normalizeArt(val) {
+        if (val === null || val === undefined) return '';
+        let s = String(val).trim().replace(/\.0+$/, '');
+        if (/^\d+$/.test(s)) {
+            s = s.replace(/^0+/, '') || '0';
+        }
+        return s;
+    }
+
+    function fmtNum(val, dec = 0) {
+        if (val === null || val === undefined || val === '#N/A' || Number.isNaN(val)) return '#N/A';
+        return Number(val).toLocaleString('id-ID', {
+            minimumFractionDigits: dec,
+            maximumFractionDigits: dec
+        });
+    }
+
+    function updateProcessButtonState() {
+        const ready = Boolean(state.invRows && state.minMaxMap && state.sales1Map && state.oosCount !== null);
+        $('btnProcess').disabled = !ready;
+    }
+
+    function setBoxLoaded(slot, fileName, infoText) {
+        const box = $('box-' + slot);
+        box.classList.add('loaded');
+        $('status-' + slot).textContent = infoText;
+        const tag = $('name-' + slot);
+        tag.textContent = '📄 ' + fileName;
+        tag.style.display = 'block';
+        updateProcessButtonState();
+    }
+
+    async function processSelectedFiles(slot, fileList) {
+        if (!fileList || fileList.length === 0) return;
+        hideAlert();
+        $('status-' + slot).textContent = '⏳ Membaca...';
+        try {
+            if (slot === 'inv') await handleInventoryFile(fileList[0]);
+            else if (slot === 'csv') await handleMinMaxFile(fileList[0]);
+            else if (slot === 'sales1') await handleSalesFile(fileList[0], 1);
+            else if (slot === 'sales2') await handleSalesFile(fileList[0], 2);
+            else if (slot === 'promo') await handlePromoFiles(Array.from(fileList));
+            else if (slot === 'pdf') await handlePdfFile(fileList[0]);
+        } catch (err) {
+            console.error(err);
+            $('status-' + slot).textContent = '❌ Gagal baca';
+            showAlert('Gagal membaca file: ' + (err.message || err), 'err');
+        }
+    }
+
+    ['inv', 'csv', 'sales1', 'sales2', 'promo', 'pdf'].forEach((slot) => {
+        const box = $('box-' + slot);
+        const input = $('file-' + slot);
+
+        input.addEventListener('click', function () {
+            this.value = '';
+        });
+
+        input.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files.length > 0) {
+                processSelectedFiles(slot, e.target.files);
+            }
+        });
+
+        box.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            box.classList.add('dragover');
+        });
+        box.addEventListener('dragleave', () => box.classList.remove('dragover'));
+        box.addEventListener('drop', (e) => {
+            e.preventDefault();
+            box.classList.remove('dragover');
+            if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                processSelectedFiles(slot, e.dataTransfer.files);
+            }
+        });
+    });
+
+    $('btnClearPromo').addEventListener('click', () => {
+        state.promoMap.clear();
+        state.promoFiles = [];
+        $('file-promo').value = '';
+        $('box-promo').classList.remove('loaded');
+        $('status-promo').textContent = 'Opsional';
+        $('name-promo').textContent = '';
+        $('name-promo').style.display = 'none';
+        $('btnClearPromo').style.display = 'none';
+        $('promoToggleBox').style.display = 'none';
+        if (state.results.length > 0) calculateAll();
+    });
+
+    function setupManualDayToggle(btnId, inputId, infoId) {
+        $(btnId).addEventListener('click', () => {
+            const inp = $(inputId);
+            const isReadOnly = inp.hasAttribute('readonly');
+            if (isReadOnly) {
+                inp.removeAttribute('readonly');
+                inp.focus();
+                $(infoId).textContent = 'Mode edit manual aktif';
+            } else {
+                inp.setAttribute('readonly', true);
+                $(infoId).textContent = `Dikunci manual: ${inp.value} hari`;
+            }
+        });
+    }
+    setupManualDayToggle('toggleEditDays1', 'days-sales1', 'info-days1');
+    setupManualDayToggle('toggleEditDays2', 'days-sales2', 'info-days2');
+
+    $('sohGuardSelect').addEventListener('change', () => {
+        if (state.results.length > 0) calculateAll();
+    });
+    $('promoModeSelect').addEventListener('change', () => {
+        if (state.results.length > 0) calculateAll();
+    });
+
+    // =========================================================================
+    // 2. PARSER FILE (INVENTORY, MIN-MAX, SALES FLEKSIBEL, MULTI-FILE PROMO, PDF)
+    // =========================================================================
+    function readArrayBuffer(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(new Error('File tidak dapat dibaca oleh browser.'));
+            reader.readAsArrayBuffer(file);
+        });
+    }
+
+    function readText(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(new Error('File teks tidak dapat dibaca.'));
+            reader.readAsText(file);
+        });
+    }
+
+    // 2A. STORE INVENTORY
+    async function handleInventoryFile(file) {
+        if (typeof XLSX === 'undefined') throw new Error('Library Excel (SheetJS) belum termuat. Periksa koneksi internet Anda.');
+        const buf = await readArrayBuffer(file);
+        const wb = XLSX.read(buf, { type: 'array' });
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+        if (rows.length < 2) throw new Error('Data Store Inventory kosong.');
+
+        let headerIdx = 0;
+        for (let i = 0; i < Math.min(10, rows.length); i++) {
+            const joined = rows[i].map(c => String(c).toLowerCase()).join('|');
+            if (joined.includes('store code') || joined.includes('item code') || joined.includes('total stock')) {
+                headerIdx = i;
+                break;
+            }
+        }
+
+        const hdr = rows[headerIdx].map(c => String(c).trim().toLowerCase());
+        const findCol = (names, fallbackIdx) => {
+            for (const n of names) {
+                const idx = hdr.indexOf(n);
+                if (idx !== -1) return idx;
+            }
+            return fallbackIdx;
+        };
+
+        const idxSite = findCol(['store code', 'site'], 4);
+        const idxSiteName = findCol(['store name', 'nama toko'], 5);
+        const idxCat2 = findCol(['secondcategory', 'second category'], 9);
+        const idxArt = findCol(['item code', 'article', 'artikel'], 14);
+        const idxDesc = findCol(['item name', 'description', 'article name'], 16);
+        const idxSoh = findCol(['total stock', 'soh', 'ending stock'], 21);
+
+        const parsed = [];
+        for (let r = headerIdx + 1; r < rows.length; r++) {
+            const row = rows[r];
+            if (!row || row.length === 0) continue;
+            const artRaw = String(row[idxArt] ?? '').trim();
+            const artKey = normalizeArt(artRaw);
+            if (!artKey || artKey.toLowerCase() === 'grand total') continue;
+
+            const sohNum = Number(String(row[idxSoh] ?? '0').replace(/,/g, '')) || 0;
+            parsed.push({
+                site: String(row[idxSite] ?? '').trim(),
+                siteName: String(row[idxSiteName] ?? '').trim(),
+                artRaw,
+                artKey,
+                desc: String(row[idxDesc] ?? '').trim(),
+                category: String(row[idxCat2] ?? '').trim(),
+                soh: sohNum
+            });
+        }
+
+        if (parsed.length === 0) throw new Error('Tidak ditemukan baris artikel pada Store Inventory.');
+        state.invRows = parsed;
+        setBoxLoaded('inv', file.name, `${parsed.length.toLocaleString('id-ID')} artikel`);
+    }
+
+    // 2B. MASTER MIN-MAX
+    async function handleMinMaxFile(file) {
+        const ext = file.name.split('.').pop().toLowerCase();
+        let rows = [];
+
+        if (ext === 'csv' || ext === 'txt') {
+            const txt = await readText(file);
+            const lines = txt.split(/\r?\n/).filter(l => l.trim() !== '');
+            const sep = (lines[0] && lines[0].includes(';')) ? ';' : ',';
+            rows = lines.map(l => l.split(sep).map(c => c.trim().replace(/^"|"$/g, '')));
+        } else {
+            if (typeof XLSX === 'undefined') throw new Error('Library Excel belum termuat.');
+            const buf = await readArrayBuffer(file);
+            const wb = XLSX.read(buf, { type: 'array' });
+            const sheet = wb.Sheets[wb.SheetNames[0]];
+            rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+        }
+
+        if (rows.length < 2) throw new Error('File Master Min-Max kosong.');
+        const hdr = rows[0].map(c => String(c).trim().toLowerCase());
+        const hasHeader = hdr.some(h => h.includes('artikel') || h.includes('article') || h === 'min');
+
+        let idxArt = 1, idxMin = 4, idxMax = 5;
+        if (hasHeader) {
+            const a = hdr.findIndex(h => h.includes('artikel') || h.includes('article') || h.includes('item'));
+            const mn = hdr.findIndex(h => h === 'min' || h.includes('min'));
+            const mx = hdr.findIndex(h => h === 'max' || h.includes('max'));
+            if (a !== -1) idxArt = a;
+            if (mn !== -1) idxMin = mn;
+            if (mx !== -1) idxMax = mx;
+        }
+
+        const map = new Map();
+        const startRow = hasHeader ? 1 : 0;
+        for (let r = startRow; r < rows.length; r++) {
+            const row = rows[r];
+            if (!row || row.length <= idxMax) continue;
+            const key = normalizeArt(row[idxArt]);
+            if (!key) continue;
+            const minVal = parseFloat(String(row[idxMin]).replace(/,/g, '.'));
+            const maxVal = parseFloat(String(row[idxMax]).replace(/,/g, '.'));
+            map.set(key, {
+                min: Number.isFinite(minVal) ? Math.round(minVal) : null,
+                max: Number.isFinite(maxVal) ? Math.round(maxVal) : null
+            });
+        }
+
+        state.minMaxMap = map;
+        setBoxLoaded('csv', file.name, `${map.size.toLocaleString('id-ID')} SKU`);
+    }
+
+    // 2C. HELPER DETEKSI TANGGAL FLEKSIBEL
+    function parseFlexibleDate(token) {
+        if (token === null || token === undefined) return null;
+        if (typeof token === 'number' && token > 36526 && token < 55000) {
+            const utcDays = Math.floor(token - 25569);
+            const d = new Date(utcDays * 86400 * 1000);
+            return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+        }
+        const s = String(token).trim();
+        let m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
+        if (m) {
+            const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+            if (!isNaN(d.getTime())) return d;
+        }
+        m = s.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/);
+        if (m) {
+            const d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+            if (!isNaN(d.getTime())) return d;
+        }
+        return null;
+    }
+
+    function fmtDateShort(d) {
+        const dd = String(d.getDate()).padStart(2, '0');
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const yyyy = d.getFullYear();
+        return `${dd}/${mm}/${yyyy}`;
+    }
+
+    function calcMonthRangeDays(m1, y1, m2, y2, refDate) {
+        let startIdx = y1 * 12 + (m1 - 1);
+        let endIdx = y2 * 12 + (m2 - 1);
+        if (startIdx > endIdx) {
+            [startIdx, endIdx] = [endIdx, startIdx];
+        }
+        const span = endIdx - startIdx + 1;
+        if (span <= 0 || span > 24) return null;
+
+        let totalDays = 0;
+        const parts = [];
+        const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+        for (let idx = startIdx; idx <= endIdx; idx++) {
+            const yr = Math.floor(idx / 12);
+            const mo = (idx % 12) + 1;
+            const fullDays = new Date(yr, mo, 0).getDate();
+
+            let daysInMo = fullDays;
+            if (refDate && refDate.getFullYear() === yr && (refDate.getMonth() + 1) === mo) {
+                daysInMo = Math.min(fullDays, Math.max(1, refDate.getDate()));
+            }
+            totalDays += daysInMo;
+            parts.push(`${monthNames[mo - 1]} ${yr} (${daysInMo} hr)`);
+        }
+
+        const labelStart = `${String((startIdx % 12) + 1).padStart(2, '0')}-${Math.floor(startIdx / 12)}`;
+        const labelEnd = `${String((endIdx % 12) + 1).padStart(2, '0')}-${Math.floor(endIdx / 12)}`;
+        return {
+            days: totalDays,
+            label: `${labelStart}~${labelEnd} [${parts.join(' + ')}]`
+        };
+    }
+
+    function parseDateRangeFromText(text, refDate) {
+        const str = String(text || '').trim();
+        if (!str) return null;
+
+        const fullDatePattern = /(\d{1,4}[-\/]\d{1,2}[-\/]\d{1,4})\s*(?:~|–|-|to|s\/d|sd|sampai)\s*(\d{1,4}[-\/]\d{1,2}[-\/]\d{1,4})/i;
+        const mFull = str.match(fullDatePattern);
+        if (mFull) {
+            const d1 = parseFlexibleDate(mFull[1]);
+            const d2 = parseFlexibleDate(mFull[2]);
+            if (d1 && d2) {
+                const start = d1 <= d2 ? d1 : d2;
+                const end = d1 <= d2 ? d2 : d1;
+                const diff = Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1;
+                if (diff > 0 && diff <= 366) {
+                    return {
+                        days: diff,
+                        label: `${fmtDateShort(start)} - ${fmtDateShort(end)}`
+                    };
+                }
+            }
+        }
+
+        const monthMyPattern = /(?:^|\s)(\d{1,2})[-\/](\d{4})\s*(?:~|–|-|to|s\/d|sd|sampai)\s*(\d{1,2})[-\/](\d{4})(?:$|\s)/i;
+        const mMy = str.match(monthMyPattern);
+        if (mMy) {
+            const m1 = Number(mMy[1]), y1 = Number(mMy[2]);
+            const m2 = Number(mMy[3]), y2 = Number(mMy[4]);
+            if (m1 >= 1 && m1 <= 12 && m2 >= 1 && m2 <= 12) {
+                const res = calcMonthRangeDays(m1, y1, m2, y2, refDate);
+                if (res) return res;
+            }
+        }
+
+        const monthYmPattern = /(?:^|\s)(\d{4})[-\/](\d{1,2})\s*(?:~|–|-|to|s\/d|sd|sampai)\s*(\d{4})[-\/](\d{1,2})(?:$|\s)/i;
+        const mYm = str.match(monthYmPattern);
+        if (mYm) {
+            const y1 = Number(mYm[1]), m1 = Number(mYm[2]);
+            const y2 = Number(mYm[3]), m2 = Number(mYm[4]);
+            if (m1 >= 1 && m1 <= 12 && m2 >= 1 && m2 <= 12) {
+                const res = calcMonthRangeDays(m1, y1, m2, y2, refDate);
+                if (res) return res;
+            }
+        }
+
+        const singleMonthPattern = /^(\d{1,2})[-\/](\d{4})$/;
+        const mSingle = str.match(singleMonthPattern);
+        if (mSingle) {
+            const m1 = Number(mSingle[1]), y1 = Number(mSingle[2]);
+            if (m1 >= 1 && m1 <= 12) {
+                const res = calcMonthRangeDays(m1, y1, m1, y1, refDate);
+                if (res) return res;
+            }
+        }
+
+        return null;
+    }
+
+    function detectSalesPeriod(wb, sheet1Rows, hdrRow) {
+        let refDate = new Date();
+
+        if (wb.SheetNames.length >= 2) {
+            const sheet2 = wb.Sheets[wb.SheetNames[1]];
+            if (sheet2 && sheet2['C5']) {
+                const parsedRun = parseFlexibleDate(sheet2['C5'].v);
+                if (parsedRun) refDate = parsedRun;
+            }
+            if (sheet2 && sheet2['C9']) {
+                const res = parseDateRangeFromText(sheet2['C9'].v, refDate);
+                if (res) return { ...res, source: 'Summary Tab C9' };
+            }
+            const s2Rows = XLSX.utils.sheet_to_json(sheet2, { header: 1, defval: '' });
+            for (const r of s2Rows) {
+                for (const cell of r) {
+                    const res = parseDateRangeFromText(cell, refDate);
+                    if (res) return { ...res, source: 'Summary Tab' };
+                }
+            }
+        }
+
+        for (let i = 0; i < Math.min(12, sheet1Rows.length); i++) {
+            for (const cell of sheet1Rows[i]) {
+                const res = parseDateRangeFromText(cell, refDate);
+                if (res) return { ...res, source: 'Header Laporan' };
+            }
+        }
+
+        if (sheet1Rows[hdrRow]) {
+            const hdrLow = sheet1Rows[hdrRow].map(c => String(c).trim().toLowerCase());
+            const dateColIdx = hdrLow.findIndex(h =>
+                h === 'date' || h.includes('sales date') || h.includes('posting date') ||
+                h.includes('business date') || h.includes('tanggal') || h === 'tgl'
+            );
+            if (dateColIdx !== -1) {
+                let minD = null, maxD = null;
+                for (let r = hdrRow + 1; r < sheet1Rows.length; r++) {
+                    const d = parseFlexibleDate(sheet1Rows[r][dateColIdx]);
+                    if (d) {
+                        if (!minD || d < minD) minD = d;
+                        if (!maxD || d > maxD) maxD = d;
+                    }
+                }
+                if (minD && maxD) {
+                    const diff = Math.round((maxD - minD) / (1000 * 60 * 60 * 24)) + 1;
+                    if (diff > 0 && diff <= 366) {
+                        return {
+                            days: diff,
+                            label: `${fmtDateShort(minD)} - ${fmtDateShort(maxD)}`,
+                            source: 'Kolom Tanggal'
+                        };
+                    }
+                }
+            }
+        }
+
+        const now = new Date();
+        const mtdDays = Math.max(1, now.getDate());
+        const startMtd = new Date(now.getFullYear(), now.getMonth(), 1);
+        return {
+            days: mtdDays,
+            label: `Auto MTD (${fmtDateShort(startMtd)} - ${fmtDateShort(now)})`,
+            source: 'MTD Berjalan'
+        };
+    }
+
+    async function handleSalesFile(file, slotNum) {
+        if (typeof XLSX === 'undefined') throw new Error('Library Excel belum termuat.');
+        const buf = await readArrayBuffer(file);
+        const wb = XLSX.read(buf, { type: 'array' });
+
+        const sheet1 = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(sheet1, { header: 1, defval: '' });
+
+        let hdrRow = 0;
+        let idxArt = 7, idxQty = 10, idxAmt = 11;
+        for (let i = 0; i < Math.min(10, rows.length); i++) {
+            const rLow = rows[i].map(c => String(c).trim().toLowerCase());
+            const a = rLow.findIndex(c => c === 'article no' || c === 'artikel' || c === 'item code');
+            if (a !== -1) { idxArt = a; hdrRow = i; }
+            const q = rLow.findIndex(c => c === 'sales qty' || c === 'qty');
+            if (q !== -1) { idxQty = q; hdrRow = i; }
+            const m = rLow.findIndex(c => c === 'sales amount' || c === 'amount' || c === 'net sales');
+            if (m !== -1) { idxAmt = m; hdrRow = i; }
+        }
+
+        const map = new Map();
+        for (let r = hdrRow + 1; r < rows.length; r++) {
+            const row = rows[r];
+            if (!row) continue;
+            const firstCol = String(row[0] ?? '').toLowerCase();
+            if (firstCol.includes('grand total') || firstCol === 'total') continue;
+
+            const key = normalizeArt(row[idxArt]);
+            if (!key || !/^\d+$/.test(key)) continue;
+
+            const qty = Number(String(row[idxQty] ?? '0').replace(/,/g, '')) || 0;
+            const amt = Number(String(row[idxAmt] ?? '0').replace(/,/g, '')) || 0;
+
+            if (map.has(key)) {
+                const prev = map.get(key);
+                prev.qty += qty;
+                prev.amt += amt;
+            } else {
+                map.set(key, { qty, amt });
+            }
+        }
+
+        const periodInfo = detectSalesPeriod(wb, rows, hdrRow);
+
+        if (slotNum === 1) {
+            state.sales1Map = map;
+            state.sales1Meta = periodInfo;
+            $('days-sales1').value = periodInfo.days;
+            $('info-days1').textContent = `${periodInfo.label} • ${periodInfo.source}`;
+            setBoxLoaded('sales1', file.name, `${map.size.toLocaleString('id-ID')} SKU • ${periodInfo.days} hr`);
+        } else {
+            state.sales2Map = map;
+            state.sales2Meta = periodInfo;
+            $('days-sales2').value = periodInfo.days;
+            $('info-days2').textContent = `${periodInfo.label} • ${periodInfo.source}`;
+            setBoxLoaded('sales2', file.name, `${map.size.toLocaleString('id-ID')} SKU • ${periodInfo.days} hr`);
+        }
+    }
+
+    // 2D. MULTI-FILE & MULTI-SHEET PROMO PARSER
+    function classifyPromoRow(fileName, sheetName, titleBanner, ketText) {
+        const fUp = fileName.toUpperCase();
+        const sUp = sheetName.toUpperCase();
+        const tUp = titleBanner.toUpperCase();
+        const kUp = ketText.toUpperCase();
+
+        if (fUp.includes('CLEARANCE') || sUp.includes('CLEARANCE') || tUp.includes('CLEARANCE')) {
+            return {
+                category: 'CLEARANCE',
+                priority: 1,
+                factor: 0,
+                badge: 'CLEARANCE',
+                detail: 'Clearance (Diset 0/0)'
+            };
+        }
+
+        const isB1G1 = /BUY\s*1\s*GET\s*1/.test(kUp) || /BUY\s*1\s*GET\s*1/.test(sUp) || /BUY\s*1\s*GET\s*1/.test(tUp);
+        const isB2G2 = /BUY\s*2\s*GET\s*2/.test(kUp) || /BUY\s*2\s*GET\s*2/.test(sUp) || /BUY\s*2\s*GET\s*2/.test(tUp);
+
+        if (isB1G1 || isB2G2) {
+            const label = isB2G2 ? 'B2G2' : 'B1G1';
+            return {
+                category: 'BOGO_HALF',
+                priority: 2,
+                factor: 0.5,
+                badge: label,
+                detail: `${label} (ADS ÷ 2, Cegah Lonjakan)`
+            };
+        }
+
+        let prog = 'PROMO';
+        if (sUp.includes('PWP')) prog = 'PWP';
+        else if (sUp.includes('BELI LEBIH HEMAT') || sUp.includes('2ND')) prog = 'HEMAT';
+        else if (sUp.includes('BELI X GRATIS Y')) prog = 'BONUS';
+        else if (fUp.includes('MAILER') || tUp.includes('MAILER')) prog = 'MAILER';
+        else if (fUp.includes('BD') || tUp.includes('BEAUTY DAY')) prog = 'BEAUTY DAY';
+        else if (tUp.includes('SUPERWEEKEND')) prog = 'SUPERWKND';
+
+        return {
+            category: 'PROMO_KEEP',
+            priority: 3,
+            factor: 1,
+            badge: prog,
+            detail: `${prog} (Tetap Existing)`
+        };
+    }
+
+    async function handlePromoFiles(files) {
+        if (typeof XLSX === 'undefined') throw new Error('Library Excel belum termuat.');
+
+        for (const file of files) {
+            const ext = file.name.split('.').pop().toLowerCase();
+            let sheetsData = [];
+
+            if (ext === 'csv' || ext === 'txt') {
+                const txt = await readText(file);
+                const lines = txt.split(/\r?\n/).filter(l => l.trim() !== '');
+                const sep = (lines[0] && lines[0].includes(';')) ? ';' : ',';
+                const rows = lines.map(l => l.split(sep).map(c => c.trim().replace(/^"|"$/g, '')));
+                sheetsData.push({ name: 'CSV', rows });
+            } else {
+                const buf = await readArrayBuffer(file);
+                const wb = XLSX.read(buf, { type: 'array' });
+                for (const sName of wb.SheetNames) {
+                    const sheet = wb.Sheets[sName];
+                    const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+                    sheetsData.push({ name: sName, rows });
+                }
+            }
+
+            for (const sObj of sheetsData) {
+                const rows = sObj.rows;
+                if (!rows || rows.length < 2) continue;
+
+                const titleBanner = rows.slice(0, 4).flat().map(c => String(c || '').trim()).filter(Boolean).join(' ');
+
+                let hdrRow = -1;
+                let idxArt = -1;
+                let idxRem = -1;
+                const ketCols = [];
+
+                for (let i = 0; i < Math.min(15, rows.length); i++) {
+                    const rLow = rows[i].map(c => String(c ?? '').trim().toLowerCase());
+                    const a = rLow.findIndex(c =>
+                        c === 'plu' || c === 'article prerequis' || c === 'article prerequistes' ||
+                        c === 'article no' || c === 'artikel' || c === 'item code'
+                    );
+                    if (a !== -1) {
+                        hdrRow = i;
+                        idxArt = a;
+                        rLow.forEach((h, cIdx) => {
+                            if (h.includes('ket') || h.includes('disc')) ketCols.push(cIdx);
+                            if (h.includes('remark')) idxRem = cIdx;
+                        });
+                        break;
+                    }
+                }
+
+                if (hdrRow === -1) {
+                    const sample = rows.slice(0, Math.min(15, rows.length));
+                    const maxCols = Math.max(...sample.map(r => r.length));
+                    for (let c = 0; c < maxCols; c++) {
+                        if (sample.some(r => /^\d{4,8}$/.test(normalizeArt(r[c])))) {
+                            idxArt = c;
+                            break;
+                        }
+                    }
+                }
+
+                if (idxArt === -1) continue;
+
+                const startR = hdrRow !== -1 ? hdrRow + 1 : 0;
+                for (let r = startR; r < rows.length; r++) {
+                    const row = rows[r];
+                    if (!row) continue;
+
+                    const key = normalizeArt(row[idxArt]);
+                    if (!key || !/^\d{4,8}$/.test(key)) continue;
+
+                    if (idxRem !== -1) {
+                        const remVal = String(row[idxRem] ?? '').trim().toUpperCase();
+                        if (remVal.includes('TAKE OUT')) continue;
+                    }
+
+                    const ketText = ketCols
+                        .map(c => String(row[c] ?? '').trim())
+                        .filter(Boolean)
+                        .join(' ');
+
+                    const info = classifyPromoRow(file.name, sObj.name, titleBanner, ketText);
+                    const existing = state.promoMap.get(key);
+
+                    if (!existing || info.priority < existing.priority) {
+                        state.promoMap.set(key, info);
+                    }
+                }
+            }
+
+            if (!state.promoFiles.includes(file.name)) {
+                state.promoFiles.push(file.name);
+            }
+        }
+
+        if (state.promoMap.size === 0) {
+            throw new Error('Tidak ditemukan PLU promo valid di file yang diunggah.');
+        }
+
+        $('promoToggleBox').style.display = 'flex';
+        $('btnClearPromo').style.display = 'inline-flex';
+        const fileLabel = `${state.promoFiles.length} file (${state.promoFiles.join(', ')})`;
+        setBoxLoaded('promo', fileLabel, `${state.promoMap.size.toLocaleString('id-ID')} PLU promo`);
+    }
+
+    // 2E. LAPORAN OOS PDF
+    async function handlePdfFile(file) {
+        if (typeof pdfjsLib === 'undefined') throw new Error('Library pembaca PDF belum termuat.');
+        if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+        }
+
+        const buf = await readArrayBuffer(file);
+        const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buf) });
+        const pdf = await loadingTask.promise;
+
+        const storeCode = state.invRows && state.invRows[0] ? state.invRows[0].site : '6809';
+        const foundArticles = [];
+
+        for (let p = 1; p <= pdf.numPages; p++) {
+            const page = await pdf.getPage(p);
+            const content = await page.getTextContent();
+            for (const item of content.items) {
+                const str = String(item.str || '').trim();
+                if (/^\d{4,7}$/.test(str) && str !== storeCode) {
+                    foundArticles.push(str);
+                }
+            }
+        }
+
+        const uniqueOos = Array.from(new Set(foundArticles));
+        state.oosArticles = uniqueOos;
+        state.oosCount = uniqueOos.length;
+        setBoxLoaded('pdf', file.name, `${uniqueOos.length} artikel OOS`);
+    }
+
+    // =========================================================================
+    // 3. LOGIKA PERHITUNGAN UTAMA
+    // =========================================================================
+    function calculateAll() {
+        if (!state.invRows || !state.minMaxMap || !state.sales1Map || state.oosCount === null) {
+            showAlert('Pastikan 4 file wajib (Store Inventory, Master Min-Max, Real-Time Sales 1, dan PDF OOS) sudah diupload.', 'err');
+            return;
+        }
+
+        const d1 = Math.max(1, Number($('days-sales1').value) || 30);
+        const d2 = state.sales2Map ? Math.max(0, Number($('days-sales2').value) || 0) : 0;
+        const totalDays = d1 + d2;
+        const COVER_DAYS = 30;
+
+        const sohGuardMode = $('sohGuardSelect').value;
+        const promoMode = state.promoMap.size > 0 ? $('promoModeSelect').value : 'off';
+        const leadTime = Math.max(0, Number($('inputLeadTime').value) || 0);
+        const scheduleDc = Math.max(1, Number($('inputScheduleDc').value) || 1);
+
+        let totalSoh = 0;
+        let articlesWithSoh = 0;
+        let totalAds = 0;
+        let promoMatchedCount = 0;
+        let sohGuardedCount = 0;
+
+        // Penampung rata-rata Cover (Hr) untuk KPI Stock Days
+        let sumCoverDays = 0;
+        let countCoverItems = 0;
+
+        const rows = state.invRows.map((item) => {
+            const key = item.artKey;
+            const mm = state.minMaxMap.get(key);
+            const oldMin = mm ? mm.min : null;
+            const oldMax = mm ? mm.max : null;
+
+            const hasExisting = (oldMin !== null && oldMax !== null);
+            const existingDiff = hasExisting ? Math.max(0, oldMax - oldMin) : 1;
+
+            const s1 = state.sales1Map.get(key) || { qty: 0, amt: 0 };
+            const s2 = (state.sales2Map && state.sales2Map.get(key)) || { qty: 0, amt: 0 };
+            const salesQty = s1.qty + s2.qty;
+            const salesAmt = s1.amt + s2.amt;
+
+            const ads = totalDays > 0 ? (salesQty / totalDays) : 0;
+            // Penjualan Per Bulan: (ADS * 10) * 3
+            const monthlySales = (ads * 10) * 3;
+            // Cover (Hr): SOH / ADS
+            const coverSohDays = ads > 0 ? (item.soh / ads) : (item.soh > 0 ? null : 0);
+
+            if (ads > 0) {
+                sumCoverDays += (item.soh / ads);
+                countCoverItems++;
+            }
+
+            totalSoh += item.soh;
+            if (item.soh > 0) articlesWithSoh++;
+            totalAds += ads;
+
+            const isCN = item.desc.toUpperCase().startsWith('CN/');
+            const promoInfo = state.promoMap.get(key) || null;
+            const isPromo = Boolean(promoInfo);
+            if (isPromo) promoMatchedCount++;
+
+            let saranMin = null;
+            let saranMax = null;
+            let isSohGuarded = false;
+            let noteText = '';
+
+            if (!isCN) {
+                if (isPromo && promoMode !== 'off') {
+                    if (promoInfo.category === 'CLEARANCE') {
+                        saranMin = 0;
+                        saranMax = 0;
+                        noteText = 'Clearance (Diset 0/0)';
+                    } else if (promoInfo.category === 'BOGO_HALF' && promoMode === 'bogo_only') {
+                        if (ads > 0) {
+                            const bogoMin = Math.max(1, Math.round(ads * 0.5 * COVER_DAYS));
+                            if (hasExisting) {
+                                saranMin = Math.max(oldMin, bogoMin);
+                                saranMax = saranMin + existingDiff;
+                            } else {
+                                saranMin = bogoMin;
+                                saranMax = bogoMin + existingDiff;
+                            }
+                            noteText = `${promoInfo.badge} (ADS ÷ 2 = ${bogoMin})`;
+                        } else if (hasExisting) {
+                            saranMin = oldMin;
+                            saranMax = oldMax;
+                            noteText = `${promoInfo.badge} (Tetap Existing)`;
+                        } else {
+                            saranMin = 0;
+                            saranMax = 0;
+                        }
+                    } else if (hasExisting) {
+                        saranMin = oldMin;
+                        saranMax = oldMax;
+                        noteText = `${promoInfo.badge} (Tetap Existing)`;
+                    } else {
+                        saranMin = ads > 0 ? Math.max(1, Math.round(ads * COVER_DAYS)) : 0;
+                        saranMax = saranMin > 0 ? (saranMin + existingDiff) : 0;
+                        noteText = `${promoInfo.badge} (Item Baru #N/A)`;
+                    }
+                } else {
+                    if (ads > 0) {
+                        const candMin = Math.max(1, Math.round(ads * COVER_DAYS));
+                        const candMax = candMin + existingDiff;
+
+                        if (sohGuardMode === 'guard_max' && hasExisting && item.soh > oldMax && candMin > oldMin) {
+                            saranMin = oldMin;
+                            saranMax = oldMax;
+                            isSohGuarded = true;
+                            sohGuardedCount++;
+                            noteText = `Ditahan SOH (${item.soh} > Max ${oldMax})`;
+                        } else {
+                            saranMin = candMin;
+                            saranMax = candMax;
+                        }
+                    } else {
+                        saranMin = 0;
+                        saranMax = 0;
+                        if (item.soh > 0) {
+                            noteText = `ADS=0 (SOH sisa ${item.soh})`;
+                        }
+                    }
+                }
+            }
+
+            return {
+                site: item.site,
+                siteName: item.siteName,
+                artRaw: item.artRaw,
+                artKey: key,
+                desc: item.desc,
+                category: item.category,
+                soh: item.soh,
+                coverSohDays,
+                salesQty,
+                salesAmt,
+                ads,
+                monthlySales,
+                oldMin,
+                oldMax,
+                existingDiff,
+                hasExisting,
+                saranMin,
+                saranMax,
+                isCN,
+                isPromo,
+                isSohGuarded,
+                promoCategory: promoInfo ? promoInfo.category : '',
+                promoBadge: promoInfo ? promoInfo.badge : '',
+                noteText
+            };
+        });
+
+        // Stock Days = Rata-rata Cover (Hr) dari item yang memiliki ADS > 0
+        const avgCoverDays = countCoverItems > 0 ? (sumCoverDays / countCoverItems) : 0;
+
+        state.results = rows;
+        state.kpi.totalSoh = totalSoh;
+        state.kpi.totalAds = totalAds;
+        state.kpi.totalArticles = rows.length;
+        state.kpi.articlesWithSoh = articlesWithSoh;
+        state.kpi.oosCount = state.oosCount;
+        state.kpi.oosPct = articlesWithSoh > 0 ? (state.oosCount / articlesWithSoh) * 100 : 0;
+        state.kpi.totalCoverDays = sumCoverDays;
+        state.kpi.coverItemCount = countCoverItems;
+        state.kpi.stockDays = avgCoverDays;
+        state.kpi.totalDays = totalDays;
+        state.kpi.leadTime = leadTime;
+        state.kpi.scheduleDc = scheduleDc;
+        state.kpi.promoMatchedCount = promoMatchedCount;
+        state.kpi.sohGuardedCount = sohGuardedCount;
+
+        recalcProposeKPI();
+        applyFilters(true);
+
+        $('btnDownload').disabled = false;
+        $('btnRecalcSpread').disabled = false;
+        $('btnSaveCache').disabled = false;
+
+        const extraInfo = [];
+        if (promoMatchedCount > 0) extraInfo.push(`${promoMatchedCount.toLocaleString('id-ID')} PLU Promo/Clearance`);
+        if (sohGuardedCount > 0) extraInfo.push(`${sohGuardedCount.toLocaleString('id-ID')} PLU ditahan SOH Guard`);
+        const tail = extraInfo.length > 0 ? ` • ${extraInfo.join(' • ')}` : '';
+        showAlert(`Selesai! ${rows.length.toLocaleString('id-ID')} artikel dihitung (Rata-rata Cover: ${fmtNum(avgCoverDays, 1)} hr${tail}).`, 'ok');
+    }
+
+    function isRowChanged(r) {
+        if (r.isCN) return false;
+        if (r.oldMin === null || r.oldMax === null) return true;
+        return Number(r.saranMin) !== Number(r.oldMin) || Number(r.saranMax) !== Number(r.oldMax);
+    }
+
+    function recalcProposeKPI() {
+        const total = state.results.length;
+        let changed = 0;
+        let sumCov = 0;
+        let cntCov = 0;
+
+        for (const r of state.results) {
+            if (isRowChanged(r)) changed++;
+            if (r.ads > 0) {
+                sumCov += (r.soh / r.ads);
+                cntCov++;
+            }
+        }
+        state.kpi.changedCount = changed;
+        state.kpi.proposePct = total > 0 ? (changed / total) * 100 : 0;
+        state.kpi.totalCoverDays = sumCov;
+        state.kpi.coverItemCount = cntCov;
+        state.kpi.stockDays = cntCov > 0 ? (sumCov / cntCov) : 0;
+
+        const sohArtCount = state.kpi.articlesWithSoh !== undefined
+            ? state.kpi.articlesWithSoh
+            : state.results.filter(r => r.soh > 0).length;
+        state.kpi.articlesWithSoh = sohArtCount;
+        state.kpi.oosPct = sohArtCount > 0 ? (state.kpi.oosCount / sohArtCount) * 100 : 0;
+
+        $('kpi-stockdays').textContent = fmtNum(state.kpi.stockDays, 1) + ' hr';
+        $('kpi-stockdays-sub').textContent = `Rata-rata Cover (${fmtNum(cntCov, 0)} item terjual)`;
+
+        $('kpi-oos').textContent = fmtNum(state.kpi.oosPct, 2) + '%';
+        $('kpi-oos-sub').textContent = `${fmtNum(state.kpi.oosCount, 0)} artikel OOS / ${fmtNum(sohArtCount, 0)} item ber-SOH`;
+
+        $('kpi-articles').textContent = fmtNum(total, 0);
+
+        $('kpi-propose').textContent = fmtNum(state.kpi.proposePct, 2) + '%';
+        $('kpi-propose-sub').textContent = `${fmtNum(changed, 0)} berubah / ${fmtNum(total, 0)} artikel`;
+
+        $('kpiInfo').textContent = `Pembagi Sales: ${state.kpi.totalDays} hr • Rata-rata Cover: ${fmtNum(state.kpi.stockDays, 1)} hr • SOH Guard: ${state.kpi.sohGuardedCount} SKU • Promo/Clr: ${state.kpi.promoMatchedCount} SKU`;
+    }
+
+    // =========================================================================
+    // 4. RENDER TABEL, FILTER, INLINE EDITING & PAGINATION
+    // =========================================================================
+    function applyFilters(resetPage = false) {
+        if (resetPage) state.page = 1;
+        const q = $('searchInput').value.trim().toLowerCase();
+        const st = $('statusFilter').value;
+
+        state.filtered = state.results.filter((r) => {
+            if (q) {
+                const hay = `${r.artRaw} ${r.desc} ${r.category} ${r.promoBadge} ${r.noteText}`.toLowerCase();
+                if (!hay.includes(q)) return false;
+            }
+            if (st === 'changed') return isRowChanged(r);
+            if (st === 'unchanged') return !isRowChanged(r) && !r.isCN;
+            if (st === 'soh_guard') return r.isSohGuarded;
+            if (st === 'promo') return r.isPromo;
+            if (st === 'promo_bogo') return r.isPromo && r.promoCategory === 'BOGO_HALF';
+            if (st === 'promo_clr') return r.isPromo && r.promoCategory === 'CLEARANCE';
+            if (st === 'cn') return r.isCN;
+            if (st === 'na') return r.oldMin === null || r.oldMax === null;
+            return true;
+        });
+
+        renderTable();
+    }
+
+    function renderTable() {
+        const tbody = $('tableBody');
+        const total = state.filtered.length;
+        const pageSize = state.pageSize;
+        const totalPages = Math.max(1, Math.ceil(total / pageSize));
+        if (state.page > totalPages) state.page = totalPages;
+
+        if (total === 0) {
+            tbody.innerHTML = `<tr><td colspan="15" class="center" style="padding:24px; color:#64748b;">Tidak ada baris yang sesuai filter.</td></tr>`;
+            $('pageInfo').textContent = 'Menampilkan 0 dari 0 baris';
+            $('pageNum').textContent = 'Hal 1 / 1';
+            $('btnPrev').disabled = true;
+            $('btnNext').disabled = true;
+            return;
+        }
+
+        const start = (state.page - 1) * pageSize;
+        const end = Math.min(total, start + pageSize);
+        const slice = state.filtered.slice(start, end);
+
+        const html = slice.map((r) => {
+            const changed = isRowChanged(r);
+            let trClass = '';
+            if (r.isCN) trClass = 'row-cn';
+            else if (r.isPromo) trClass = 'row-promo';
+            else if (r.isSohGuarded) trClass = 'row-soh-guard';
+            else if (changed) trClass = 'row-changed';
+
+            let badges = '';
+            if (r.isPromo) {
+                let extraCls = '';
+                if (r.promoCategory === 'CLEARANCE') extraCls = 'tag-clr';
+                else if (r.promoCategory === 'BOGO_HALF') extraCls = 'tag-bogo';
+                badges += `<span class="tag-badge ${extraCls}" title="${r.noteText}">${r.promoBadge}</span>`;
+            }
+            if (r.isSohGuarded) {
+                badges += `<span class="tag-badge tag-soh" title="${r.noteText}">SOH&gt;MAX</span>`;
+            }
+
+            const coverDisplay = r.ads > 0 ? fmtNum(r.coverSohDays, 1) : (r.soh > 0 ? '∞' : '0');
+            const monthlyVal = r.monthlySales !== undefined ? r.monthlySales : ((r.ads * 10) * 3);
+
+            const diffTag = r.hasExisting
+                ? `<span class="diff-badge" title="Selisih Existing (${r.oldMax} − ${r.oldMin})">+${r.existingDiff}</span>`
+                : `<span class="diff-badge" title="Item baru (#N/A), buffer default +1">+1</span>`;
+
+            const saranCells = r.isCN
+                ? `<td class="center" colspan="2"><span class="tag-cn">CN/ (Tidak Diubah)</span></td>`
+                : `<td class="num"><input type="number" class="edit-input" data-art="${r.artKey}" data-field="min" value="${r.saranMin}" min="0" /></td>
+                   <td class="num"><input type="number" class="edit-input" data-art="${r.artKey}" data-field="max" value="${r.saranMax}" min="0" />${diffTag}</td>`;
+
+            return `<tr class="${trClass}">
+                <td>${r.site}</td>
+                <td>${r.siteName}</td>
+                <td><b>${r.artRaw}</b>${badges}</td>
+                <td>${r.desc}</td>
+                <td>${r.category}</td>
+                <td class="num">${fmtNum(r.soh, 0)}</td>
+                <td class="num">${coverDisplay}</td>
+                <td class="num">${fmtNum(r.salesQty, 0)}</td>
+                <td class="num">${fmtNum(r.salesAmt, 0)}</td>
+                <td class="num">${fmtNum(r.ads, 3)}</td>
+                <td class="num"><b>${fmtNum(monthlyVal, 1)}</b></td>
+                <td class="num">${fmtNum(r.oldMin, 0)}</td>
+                <td class="num">${fmtNum(r.oldMax, 0)}</td>
+                ${saranCells}
+            </tr>`;
+        }).join('');
+
+        tbody.innerHTML = html;
+        $('pageInfo').textContent = `Menampilkan ${(start + 1).toLocaleString('id-ID')}–${end.toLocaleString('id-ID')} dari ${total.toLocaleString('id-ID')} baris`;
+        $('pageNum').textContent = `Hal ${state.page} / ${totalPages}`;
+        $('btnPrev').disabled = state.page <= 1;
+        $('btnNext').disabled = state.page >= totalPages;
+    }
+
+    $('tableBody').addEventListener('change', (e) => {
+        const inp = e.target;
+        if (!inp.classList.contains('edit-input')) return;
+        const artKey = inp.dataset.art;
+        const field = inp.dataset.field;
+        const val = Math.max(0, Math.round(Number(inp.value) || 0));
+        inp.value = val;
+
+        const row = state.results.find(r => r.artKey === artKey);
+        if (!row) return;
+
+        const tr = inp.closest('tr');
+        if (field === 'min') {
+            row.saranMin = val;
+            row.saranMax = val > 0 ? (val + row.existingDiff) : 0;
+            if (tr) {
+                const maxInp = tr.querySelector('input[data-field="max"]');
+                if (maxInp) maxInp.value = row.saranMax;
+            }
+        } else {
+            row.saranMax = val;
+        }
+
+        recalcProposeKPI();
+        if (tr && !row.isPromo && !row.isSohGuarded) {
+            tr.className = isRowChanged(row) ? 'row-changed' : '';
+        }
+    });
+
+    $('btnProcess').addEventListener('click', calculateAll);
+    $('searchInput').addEventListener('input', () => applyFilters(true));
+    $('statusFilter').addEventListener('change', () => applyFilters(true));
+    $('pageSizeSelect').addEventListener('change', (e) => {
+        state.pageSize = Number(e.target.value) || 100;
+        applyFilters(true);
+    });
+    $('btnPrev').addEventListener('click', () => { if (state.page > 1) { state.page--; renderTable(); } });
+    $('btnNext').addEventListener('click', () => { state.page++; renderTable(); });
+
+    $('btnRecalcSpread').addEventListener('click', () => {
+        calculateAll();
+        showAlert('Seluruh nilai Saran Min & Max telah direset ke perhitungan otomatis.', 'ok');
+    });
+
+    // =========================================================================
+    // 5. EXPORT EXCEL (.XLSX)
+    // =========================================================================
+    $('btnDownload').addEventListener('click', async () => {
+        if (!state.results || state.results.length === 0) return;
+        const btn = $('btnDownload');
+        btn.disabled = true;
+        btn.textContent = '⏳ Menyusun Excel...';
+
+        try {
+            if (typeof ExcelJS !== 'undefined') {
+                const wb = new ExcelJS.Workbook();
+                const ws = wb.addWorksheet('PERHITUNGAN ADS DAN OOS', {
+                    views: [{ state: 'frozen', ySplit: 10 }]
+                });
+
+                ws.columns = [
+                    { width: 11 }, { width: 29 }, { width: 12 }, { width: 42 }, { width: 22 },
+                    { width: 9 },  { width: 11 }, { width: 11 }, { width: 15 }, { width: 10 },
+                    { width: 15 }, { width: 9 },  { width: 9 },  { width: 11 }, { width: 11 },
+                    { width: 28 }
+                ];
+
+                const kpiBlocks = [
+                    { range: 'A2:B5', labelRange: 'A6:B6', val: Number(state.kpi.stockDays.toFixed(1)), numFmt: '0.0', label: 'Stock Days (Rata2 Cover)' },
+                    { range: 'C2:D5', labelRange: 'C6:D6', val: state.kpi.oosPct / 100, numFmt: '0.00%', label: 'OOS' },
+                    { range: 'E2:G5', labelRange: 'E6:G6', val: state.kpi.totalArticles, numFmt: '#,##0', label: 'Jumlah Artikel' },
+                    { range: 'H2:J5', labelRange: 'H6:J6', val: state.kpi.proposePct / 100, numFmt: '0.00%', label: '% Saran Propose Min/Max' }
+                ];
+
+                for (const b of kpiBlocks) {
+                    ws.mergeCells(b.range);
+                    const cell = ws.getCell(b.range.split(':')[0]);
+                    cell.value = b.val;
+                    cell.numFmt = b.numFmt;
+                    cell.font = { name: 'Calibri', size: 20, bold: true, color: { argb: 'FFFFFFFF' } };
+                    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+                    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD96B27' } };
+
+                    ws.mergeCells(b.labelRange);
+                    const lblCell = ws.getCell(b.labelRange.split(':')[0]);
+                    lblCell.value = b.label;
+                    lblCell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF000000' } };
+                    lblCell.alignment = { vertical: 'middle', horizontal: 'center' };
+                }
+
+                ws.mergeCells('A7:P7');
+                const noteCell = ws.getCell('A7');
+                noteCell.value = `PERTIMBANGAN AWAL | Pembagi Sales: ${state.kpi.totalDays} hr | Stock Days: Rata-rata Cover (${state.kpi.stockDays.toFixed(1)} hr) | Penjualan/Bln = (ADS × 10) × 3`;
+                noteCell.font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF78350F' } };
+                noteCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+                noteCell.alignment = { vertical: 'middle', horizontal: 'left' };
+
+                ws.mergeCells('A9:B9'); ws.getCell('A9').value = 'Site';
+                ws.mergeCells('C9:E9'); ws.getCell('C9').value = 'Product';
+                ws.mergeCells('F9:G9'); ws.getCell('F9').value = 'Stok Toko';
+                ws.mergeCells('H9:K9'); ws.getCell('H9').value = 'Sales';
+                ws.mergeCells('L9:M9'); ws.getCell('L9').value = 'Existing';
+                ws.mergeCells('N9:O9'); ws.getCell('N9').value = 'Saran Ajuan';
+                ws.getCell('P9').value = 'Keterangan';
+
+                const subHeaders = [
+                    'Kode Toko', 'Nama Toko', 'Artikel', 'Description', 'Category',
+                    'SOH', 'Cover (Hr)', 'Sales Qty', 'Sales Amount', 'ADS', 'Penjualan / Bln',
+                    'Min', 'Max', 'Min', 'Max', 'Catatan SOH / Promo'
+                ];
+                subHeaders.forEach((h, i) => {
+                    ws.getCell(10, i + 1).value = h;
+                });
+
+                for (const rIdx of [9, 10]) {
+                    const row = ws.getRow(rIdx);
+                    row.height = 20;
+                    for (let c = 1; c <= 16; c++) {
+                        const cell = row.getCell(c);
+                        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF6B2D14' } };
+                        cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+                        cell.alignment = {
+                            vertical: 'middle',
+                            horizontal: rIdx === 9 ? 'center' : (c >= 6 && c <= 15 ? 'right' : 'left')
+                        };
+                        cell.border = {
+                            top: { style: 'thin', color: { argb: 'FF4A1D0B' } },
+                            bottom: { style: 'thin', color: { argb: 'FF4A1D0B' } },
+                            left: { style: 'thin', color: { argb: 'FF4A1D0B' } },
+                            right: { style: 'thin', color: { argb: 'FF4A1D0B' } }
+                        };
+                    }
+                }
+
+                const thinBorder = {
+                    top: { style: 'thin', color: { argb: 'FFD9D9D9' } },
+                    bottom: { style: 'thin', color: { argb: 'FFD9D9D9' } },
+                    left: { style: 'thin', color: { argb: 'FFD9D9D9' } },
+                    right: { style: 'thin', color: { argb: 'FFD9D9D9' } }
+                };
+
+                state.results.forEach((r, idx) => {
+                    const rowNum = 11 + idx;
+                    const row = ws.getRow(rowNum);
+                    const coverVal = r.ads > 0 ? Number(r.coverSohDays.toFixed(1)) : (r.soh > 0 ? '∞' : 0);
+                    const monthlyVal = r.monthlySales !== undefined ? r.monthlySales : ((r.ads * 10) * 3);
+                    row.values = [
+                        Number(r.site) || r.site,
+                        r.siteName,
+                        Number(r.artRaw) || r.artRaw,
+                        r.desc,
+                        r.category,
+                        r.soh,
+                        coverVal,
+                        r.salesQty,
+                        r.salesAmt,
+                        Number(r.ads.toFixed(3)),
+                        Number(monthlyVal.toFixed(1)),
+                        r.oldMin === null ? '#N/A' : r.oldMin,
+                        r.oldMax === null ? '#N/A' : r.oldMax,
+                        r.isCN ? '' : r.saranMin,
+                        r.isCN ? '' : r.saranMax,
+                        r.noteText || ''
+                    ];
+
+                    row.getCell(6).numFmt = '#,##0';
+                    if (typeof coverVal === 'number') row.getCell(7).numFmt = '0.0';
+                    row.getCell(8).numFmt = '#,##0';
+                    row.getCell(9).numFmt = '#,##0';
+                    row.getCell(10).numFmt = '0.000';
+                    row.getCell(11).numFmt = '#,##0.0';
+                    if (r.oldMin !== null) row.getCell(12).numFmt = '#,##0';
+                    if (r.oldMax !== null) row.getCell(13).numFmt = '#,##0';
+                    if (!r.isCN) {
+                        row.getCell(14).numFmt = '#,##0';
+                        row.getCell(15).numFmt = '#,##0';
+                    }
+
+                    for (let c = 1; c <= 16; c++) {
+                        const cell = row.getCell(c);
+                        cell.font = { name: 'Calibri', size: 10.5 };
+                        cell.border = thinBorder;
+                        if (c >= 6 && c <= 15) cell.alignment = { horizontal: 'right', vertical: 'middle' };
+                    }
+                });
+
+                const buffer = await wb.xlsx.writeBuffer();
+                triggerDownload(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'PERHITUNGAN_ADS_DAN_OOS.xlsx');
+            }
+        } finally {
+            btn.disabled = false;
+            btn.textContent = '📥 Download Excel (.xlsx)';
+        }
+    });
+
+    function triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    // =========================================================================
+    // 6. PENYIMPANAN SEMENTARA BROWSER
+    // =========================================================================
+    const DB_NAME = 'AdsOosTempDB_v10';
+    const STORE_NAME = 'session';
+
+    function openDbSafe() {
+        return new Promise((resolve) => {
+            if (!window.indexedDB) return resolve(null);
+            const timer = setTimeout(() => resolve(null), 1000);
+            try {
+                const req = indexedDB.open(DB_NAME, 1);
+                req.onupgradeneeded = () => {
+                    const db = req.result;
+                    if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME);
+                };
+                req.onsuccess = () => { clearTimeout(timer); resolve(req.result); };
+                req.onerror = () => { clearTimeout(timer); resolve(null); };
+                req.onblocked = () => { clearTimeout(timer); resolve(null); };
+            } catch (_) {
+                clearTimeout(timer);
+                resolve(null);
+            }
+        });
+    }
+
+    $('btnSaveCache').addEventListener('click', async () => {
+        if (!state.results || state.results.length === 0) return;
+        const db = await openDbSafe();
+        const payload = { results: state.results, kpi: state.kpi, savedAt: new Date().toLocaleString('id-ID') };
+        if (db) {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            tx.objectStore(STORE_NAME).put(payload, 'latest');
+            tx.oncomplete = () => {
+                $('cacheStatus').textContent = '● Tersimpan (' + payload.savedAt + ')';
+                showAlert('Hasil perhitungan disimpan sementara di browser.', 'ok');
+            };
+        } else {
+            try {
+                localStorage.setItem(DB_NAME, JSON.stringify(payload));
+                $('cacheStatus').textContent = '● Tersimpan Local (' + payload.savedAt + ')';
+                showAlert('Hasil disimpan ke penyimpanan sementara browser.', 'ok');
+            } catch (_) {
+                showAlert('Penyimpanan browser penuh, silakan langsung Download Excel.', 'err');
+            }
+        }
+    });
+
+    $('btnClearCache').addEventListener('click', async () => {
+        try { localStorage.removeItem(DB_NAME); } catch (_) {}
+        const db = await openDbSafe();
+        if (db) {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            tx.objectStore(STORE_NAME).clear();
+        }
+        location.reload();
+    });
+
+    (async function restoreSession() {
+        try {
+            let saved = null;
+            const db = await openDbSafe();
+            if (db) {
+                saved = await new Promise((res) => {
+                    const tx = db.transaction(STORE_NAME, 'readonly');
+                    const req = tx.objectStore(STORE_NAME).get('latest');
+                    req.onsuccess = () => res(req.result || null);
+                    req.onerror = () => res(null);
+                });
+            }
+            if (!saved) {
+                const raw = localStorage.getItem(DB_NAME);
+                if (raw) saved = JSON.parse(raw);
+            }
+            if (saved && Array.isArray(saved.results) && saved.results.length > 0) {
+                state.results = saved.results;
+                state.kpi = saved.kpi || state.kpi;
+                if (state.kpi.leadTime !== undefined) $('inputLeadTime').value = state.kpi.leadTime;
+                if (state.kpi.scheduleDc !== undefined) $('inputScheduleDc').value = state.kpi.scheduleDc;
+                recalcProposeKPI();
+                applyFilters(true);
+                $('btnDownload').disabled = false;
+                $('btnRecalcSpread').disabled = false;
+                $('btnSaveCache').disabled = false;
+                $('cacheStatus').textContent = '● Cache Dipulihkan (' + (saved.savedAt || 'Sesi Lalu') + ')';
+            }
+        } catch (_) {}
+    })();
+</script>
+</body>
+</html>
